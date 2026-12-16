@@ -3757,15 +3757,27 @@ function m9ResetCameraUI() {
   }
 }
 
+
 /* =========================================
-   HANDLE QR
+   M9 - QR SCANNER OPTIMIZED
 ========================================= */
+
+const M9_SCAN_CONFIG = {
+  SUCCESS_COOLDOWN: 500,
+  ERROR_COOLDOWN: 800,
+  MAX_RECENT: 10
+};
 
 function m9OnQrDecoded(decodedText) {
   if (M9_STATE.processing) return;
   if (!M9_STATE.selectedSchedule) return;
+  if (!decodedText) return;
 
   M9_STATE.processing = true;
+
+  const startedAt = performance.now();
+  const token = m9GetToken();
+  const scheduleId = M9_STATE.selectedSchedule;
 
   const result = document.getElementById('m9Result');
 
@@ -3773,42 +3785,90 @@ function m9OnQrDecoded(decodedText) {
     result.innerHTML = `
       <div class="m9-result-loading">
         <div class="spinner-border"></div>
-        <strong>Memverifikasi QR Code...</strong>
+        <strong>Mencatat kehadiran...</strong>
       </div>
     `;
   }
 
+  function finishProcessing(delay) {
+    setTimeout(function() {
+      M9_STATE.processing = false;
+    }, delay);
+  }
+
+  function logDuration(status) {
+    const duration = Math.round(performance.now() - startedAt);
+
+    console.info('[M9 SCAN PERFORMANCE]', {
+      status: status,
+      duration_ms: duration,
+      schedule_id: scheduleId,
+      timestamp: new Date().toISOString()
+    });
+
+    return duration;
+  }
+
   google.script.run
     .withSuccessHandler(function(response) {
+      const duration = logDuration(
+        response && response.success ? 'SUCCESS' : 'REJECTED'
+      );
+
       if (!response) {
-        m9ShowResult(false, 'Server tidak memberikan respons.', null);
+        m9ShowResult(
+          false,
+          'Server tidak memberikan respons.',
+          null
+        );
+        finishProcessing(M9_SCAN_CONFIG.ERROR_COOLDOWN);
         return;
       }
 
       if (response.success) {
-        m9ShowResult(true, response.message, response.attendance);
+        m9ShowResult(
+          true,
+          response.message,
+          response.attendance
+        );
+
         m9PlayBeep(true);
 
         if (response.attendance) {
           M9_STATE.recent.unshift(response.attendance);
-          M9_STATE.recent = M9_STATE.recent.slice(0, 10);
+          M9_STATE.recent = M9_STATE.recent.slice(
+            0,
+            M9_SCAN_CONFIG.MAX_RECENT
+          );
           m9RenderRecent();
         }
 
-      } else {
-        m9ShowResult(false, response.message, response.attendance || null);
-        m9PlayBeep(false);
+        console.info(
+          '[M9 SCAN] Pencatatan berhasil:',
+          duration + ' ms'
+        );
 
-        if (response.duplicate && response.attendance) {
-          M9_STATE.lastResult = response.attendance;
-        }
+        finishProcessing(M9_SCAN_CONFIG.SUCCESS_COOLDOWN);
+        return;
       }
 
-      setTimeout(function() {
-        M9_STATE.processing = false;
-      }, 1200);
+      m9ShowResult(
+        false,
+        response.message,
+        response.attendance || null
+      );
+
+      m9PlayBeep(false);
+
+      if (response.duplicate && response.attendance) {
+        M9_STATE.lastResult = response.attendance;
+      }
+
+      finishProcessing(M9_SCAN_CONFIG.ERROR_COOLDOWN);
     })
     .withFailureHandler(function(error) {
+      logDuration('SERVER_ERROR');
+
       m9ShowResult(
         false,
         error?.message || 'Gagal menghubungi server.',
@@ -3816,15 +3876,12 @@ function m9OnQrDecoded(decodedText) {
       );
 
       m9PlayBeep(false);
-
-      setTimeout(function() {
-        M9_STATE.processing = false;
-      }, 1500);
+      finishProcessing(M9_SCAN_CONFIG.ERROR_COOLDOWN);
     })
     .recordQrAttendance(
-      m9GetToken(),
+      token,
       decodedText,
-      M9_STATE.selectedSchedule
+      scheduleId
     );
 }
 
