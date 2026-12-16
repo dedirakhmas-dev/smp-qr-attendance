@@ -17,16 +17,19 @@
   let sequence = 0;
 
   function isTrustedGoogleOrigin(origin) {
-    try {
-      const url = new URL(origin);
-      return url.protocol === 'https:' && (
-        url.hostname === 'script.google.com' ||
-        url.hostname === 'script.googleusercontent.com'
-      );
-    } catch (_) {
-      return false;
-    }
+  try {
+    const url = new URL(origin);
+    const host = url.hostname.toLowerCase();
+
+    return url.protocol === 'https:' && (
+      host === 'script.google.com' ||
+      host === 'googleusercontent.com' ||
+      host.endsWith('.googleusercontent.com')
+    );
+  } catch (error) {
+    return false;
   }
+}
 
   function failInitialization(message) {
     if (initTimeout) clearTimeout(initTimeout);
@@ -95,8 +98,8 @@
   data: event.data,
   sourceMatch: event.source === bridgeFrame.contentWindow
 });
-    if (!bridgeFrame || event.source !== bridgeFrame.contentWindow) return;
-    if (!isTrustedGoogleOrigin(event.origin)) return;
+    if (event.source !== bridgeFrame.contentWindow) return;
+   if (!isTrustedGoogleOrigin(event.origin)) return;
 
     const msg = event.data || {};
 
