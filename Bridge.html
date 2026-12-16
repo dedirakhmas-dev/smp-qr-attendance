@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html>
+<head><base target="_top"><meta charset="UTF-8"></head>
+<body>
+<script>
+const ALLOWED_METHODS = ["activateSchool", "createInitialAdmin", "deleteAttendanceSchedule", "deleteAttendanceType", "deleteMasterData", "generateMissingQrForStudents", "generateQrForStudent", "getAttendanceSettings", "getAuthSetupState", "getBootstrapState", "getCurrentUser", "getDashboardAnalytics", "getDashboardData", "getDatabaseStatus", "getMasterData", "getQrPrintData", "getQrStudentList", "getRecentAttendanceScans", "getScannerBootstrap", "initializeDatabase", "loginUser", "logoutUser", "recordQrAttendance", "revokeQrForStudent", "saveAttendanceSchedule", "saveAttendanceType", "saveMasterData"];
+const TRUSTED_PARENT_ORIGINS = [
+  "https://*.vercel.app"
+];
+function isTrustedOrigin(origin) {
+  if (!origin) return false;
+  try {
+    const u = new URL(origin);
+    return u.protocol === "https:" &&
+      (u.hostname.endsWith(".vercel.app") || u.hostname === "vercel.app");
+  } catch (_) { return false; }
+}
+function sendResponse(target, origin, data) {
+  target.postMessage(data, origin);
+}
+window.addEventListener("message", function(event) {
+  if (event.source !== window.parent || !isTrustedOrigin(event.origin)) return;
+  const msg = event.data || {};
+  if (msg.type !== "SMPQR_BRIDGE_REQUEST") return;
+  if (!ALLOWED_METHODS.includes(msg.method)) {
+    sendResponse(event.source, event.origin, {
+      type:"SMPQR_BRIDGE_RESPONSE", id:msg.id, ok:false,
+      error:"Metode backend tidak diizinkan."
+    });
+    return;
+  }
+  const runner = google.script.run
+    .withSuccessHandler(function(result) {
+      sendResponse(event.source, event.origin, {
+        type:"SMPQR_BRIDGE_RESPONSE", id:msg.id, ok:true, result:result
+      });
+    })
+    .withFailureHandler(function(error) {
+      sendResponse(event.source, event.origin, {
+        type:"SMPQR_BRIDGE_RESPONSE", id:msg.id, ok:false,
+        error:error && error.message ? error.message : "Kesalahan server."
+      });
+    });
+  try {
+    runner[msg.method].apply(runner, Array.isArray(msg.args) ? msg.args : []);
+  } catch (error) {
+    sendResponse(event.source, event.origin, {
+      type:"SMPQR_BRIDGE_RESPONSE", id:msg.id, ok:false,
+      error:error.message || "Kesalahan pemanggilan backend."
+    });
+  }
+});
+window.parent.postMessage({type:"SMPQR_BRIDGE_READY"}, "*");
+</script>
+</body>
+</html>
