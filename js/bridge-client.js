@@ -12,6 +12,7 @@
 
   let bridgeOrigin = '';
   let bridgeFrame = null;
+  let bridgeWindow = null;
   let ready = false;
   let initPromise = null;
   let initResolve = null;
@@ -60,6 +61,7 @@
 
     ready = false;
     bridgeOrigin = '';
+    bridgeWindow = null;
 
     const reject = initReject;
 
@@ -168,105 +170,71 @@
      MENERIMA PESAN DARI BRIDGE
   ========================================= */
 
-  window.addEventListener('message', function (event) {
-     console.log('[PARENT RECEIVED MESSAGE]', {
-  origin: event.origin,
-  data: event.data,
-  sourceMatch: !!bridgeFrame &&
-    event.source === bridgeFrame.contentWindow
+  window.addEventListener('message', function(event) {
+
+  if (!isTrustedGoogleOrigin(event.origin)) return;
+
+  const msg = event.data || {};
+
+  // Terima READY dari iframe internal Apps Script.
+  if (msg.type === 'SMPQR_BRIDGE_READY') {
+
+    if (ready) return;
+
+    if (!event.source || event.source === window) return;
+
+    bridgeWindow = event.source;
+    bridgeOrigin = event.origin;
+    ready = true;
+
+    if (initTimeout) {
+      clearTimeout(initTimeout);
+      initTimeout = null;
+    }
+
+    console.log('[SMPQR BRIDGE] BRIDGE READY', {
+      origin: bridgeOrigin,
+      href: msg.href
+    });
+
+    const resolve = initResolve;
+
+    initResolve = null;
+    initReject = null;
+
+    resolve?.();
+    return;
+  }
+
+  // Respons wajib berasal dari iframe internal yang sama.
+  if (event.source !== bridgeWindow) return;
+  if (event.origin !== bridgeOrigin) return;
+
+  if (msg.type !== 'SMPQR_BRIDGE_RESPONSE') return;
+
+  if (typeof msg.id !== 'string') return;
+
+  const item = pending.get(msg.id);
+
+  if (!item) return;
+
+  pending.delete(msg.id);
+
+  if (item.timer) {
+    clearTimeout(item.timer);
+  }
+
+  if (msg.ok) {
+    console.log('[SMPQR BRIDGE] REQUEST SUCCESS', msg.id);
+    item.success?.(msg.result, item.userObject);
+  } else {
+    console.error('[SMPQR BRIDGE] REQUEST FAILED', msg.error);
+
+    item.failure?.({
+      message: msg.error || 'Permintaan ke server gagal.'
+    }, item.userObject);
+  }
 });
-
-    // Pastikan iframe sudah tersedia.
-    if (!bridgeFrame || !bridgeFrame.contentWindow) {
-      return;
-    }
-
-    // Pastikan pesan berasal dari iframe Bridge.
-    if (event.source !== bridgeFrame.contentWindow) {
-      return;
-    }
-
-    // Pastikan origin merupakan domain Google yang diizinkan.
-    if (!isTrustedGoogleOrigin(event.origin)) {
-      debug('ORIGIN DITOLAK', event.origin);
-      return;
-    }
-
-    const msg = event.data || {};
-
-    /* -----------------------------------------
-       SINYAL READY
-    ----------------------------------------- */
-
-    if (msg.type === 'SMPQR_BRIDGE_READY') {
-
-      if (ready) return;
-
-      bridgeOrigin = event.origin;
-      ready = true;
-
-      if (initTimeout) {
-        clearTimeout(initTimeout);
-        initTimeout = null;
-      }
-
-      debug('BRIDGE READY', {
-        origin: bridgeOrigin,
-        url: BRIDGE_URL
-      });
-
-      const resolve = initResolve;
-
-      initResolve = null;
-      initReject = null;
-
-      if (resolve) resolve();
-
-      return;
-    }
-
-    /* -----------------------------------------
-       RESPONS BACKEND
-    ----------------------------------------- */
-
-    if (msg.type !== 'SMPQR_BRIDGE_RESPONSE') {
-      return;
-    }
-
-    if (typeof msg.id !== 'string') {
-      return;
-    }
-
-    const item = pending.get(msg.id);
-
-    if (!item) {
-      return;
-    }
-
-    pending.delete(msg.id);
-
-    if (item.timer) {
-      clearTimeout(item.timer);
-    }
-
-    if (msg.ok) {
-      debug('REQUEST SUCCESS', msg.id);
-
-      item.success?.(
-        msg.result,
-        item.userObject
-      );
-    } else {
-      debug('REQUEST FAILED', {
-        id: msg.id,
-        error: msg.error
-      });
-
-      item.failure?.({
-        message: msg.error || 'Permintaan ke server gagal.'
-      }, item.userObject);
-    }
-  });
 
   /* =========================================
      MEMANGGIL BACKEND
@@ -282,9 +250,9 @@
     ensureBridge()
       .then(function () {
 
-        if (!ready || !bridgeFrame?.contentWindow) {
-          throw new Error('Bridge belum siap.');
-        }
+        if (!ready || !bridgeWindow) {
+           throw new Error('Bridge belum siap.');
+         }
 
         const id =
           'req_' + (++sequence) + '_' + Date.now();
@@ -299,12 +267,12 @@
         pending.set(id, item);
 
         try {
-          bridgeFrame.contentWindow.postMessage({
-            type: 'SMPQR_BRIDGE_REQUEST',
-            id: id,
-            method: method,
-            args: args
-          }, bridgeOrigin);
+          bridgeWindow.postMessage({
+           type: 'SMPQR_BRIDGE_REQUEST',
+           id: id,
+           method: method,
+           args: args
+         }, bridgeOrigin);
 
           debug('REQUEST SENT', {
             id: id,
