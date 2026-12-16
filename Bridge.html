@@ -1,49 +1,111 @@
 <!DOCTYPE html>
-<html>
-<head><base target="_top"><meta charset="UTF-8"></head>
+<html lang="id">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SMP QR Attendance API Bridge</title>
+</head>
 <body>
 <script>
-const ALLOWED_METHODS = ["activateSchool", "createInitialAdmin", "deleteAttendanceSchedule", "deleteAttendanceType", "deleteMasterData", "generateMissingQrForStudents", "generateQrForStudent", "getAttendanceSettings", "getAuthSetupState", "getBootstrapState", "getCurrentUser", "getDashboardAnalytics", "getDashboardData", "getDatabaseStatus", "getMasterData", "getQrPrintData", "getQrStudentList", "getRecentAttendanceScans", "getScannerBootstrap", "initializeDatabase", "loginUser", "logoutUser", "recordQrAttendance", "revokeQrForStudent", "saveAttendanceSchedule", "saveAttendanceType", "saveMasterData"];
-// GANTI dengan origin Vercel produksi yang tepat (tanpa path dan tanpa slash akhir).
+'use strict';
+
+// WAJIB diganti dengan origin Vercel produksi yang tepat.
 // Contoh: https://smp-qr-attendance.vercel.app
 const TRUSTED_PARENT_ORIGINS = [
-  "https://smp-qr-attendance.vercel.app"
+  'https://smp-qr-attendance.vercel.app'
 ];
-function isTrustedOrigin(origin) {
-  return !!origin && TRUSTED_PARENT_ORIGINS.includes(origin);
+
+const ALLOWED_METHODS = [
+  'activateSchool',
+  'createInitialAdmin',
+  'deleteAttendanceSchedule',
+  'deleteAttendanceType',
+  'deleteMasterData',
+  'generateMissingQrForStudents',
+  'generateQrForStudent',
+  'getAttendanceSettings',
+  'getAuthSetupState',
+  'getBootstrapState',
+  'getCurrentUser',
+  'getDashboardAnalytics',
+  'getDashboardData',
+  'getDatabaseStatus',
+  'getMasterData',
+  'getQrPrintData',
+  'getQrStudentList',
+  'getRecentAttendanceScans',
+  'getScannerBootstrap',
+  'initializeDatabase',
+  'loginUser',
+  'logoutUser',
+  'recordQrAttendance',
+  'revokeQrForStudent',
+  'saveAttendanceSchedule',
+  'saveAttendanceType',
+  'saveMasterData'
+];
+
+function isTrustedParent(origin) {
+  return TRUSTED_PARENT_ORIGINS.includes(origin);
 }
-function sendResponse(target, origin, data) {
-  target.postMessage(data, origin);
+
+function sendToParent(origin, payload) {
+  window.parent.postMessage(payload, origin);
 }
-window.addEventListener("message", function(event) {
-  if (event.source !== window.parent || !isTrustedOrigin(event.origin)) return;
+
+// Parent memverifikasi source iframe dan origin Google sebelum menerima READY.
+// Wildcard hanya digunakan untuk pesan READY awal; balasan berikutnya memakai
+// origin parent yang telah lolos pemeriksaan allowlist.
+window.addEventListener('load', function () {
+  window.parent.postMessage({ type: 'SMPQR_BRIDGE_READY' }, '*');
+});
+
+window.addEventListener('message', function (event) {
+  if (event.source !== window.parent || !isTrustedParent(event.origin)) return;
+
   const msg = event.data || {};
-  if (msg.type !== "SMPQR_BRIDGE_REQUEST") return;
+  if (msg.type !== 'SMPQR_BRIDGE_REQUEST') return;
+
+  if (typeof msg.id !== 'string' || !msg.id || msg.id.length > 120) return;
+
   if (!ALLOWED_METHODS.includes(msg.method)) {
-    sendResponse(event.source, event.origin, {
-      type:"SMPQR_BRIDGE_RESPONSE", id:msg.id, ok:false,
-      error:"Metode backend tidak diizinkan."
+    sendToParent(event.origin, {
+      type: 'SMPQR_BRIDGE_RESPONSE',
+      id: msg.id,
+      ok: false,
+      error: 'Metode backend tidak diizinkan.'
     });
     return;
   }
+
+  const args = Array.isArray(msg.args) ? msg.args : [];
   const runner = google.script.run
-    .withSuccessHandler(function(result) {
-      sendResponse(event.source, event.origin, {
-        type:"SMPQR_BRIDGE_RESPONSE", id:msg.id, ok:true, result:result
+    .withSuccessHandler(function (result) {
+      sendToParent(event.origin, {
+        type: 'SMPQR_BRIDGE_RESPONSE',
+        id: msg.id,
+        ok: true,
+        result: result
       });
     })
-    .withFailureHandler(function(error) {
-      sendResponse(event.source, event.origin, {
-        type:"SMPQR_BRIDGE_RESPONSE", id:msg.id, ok:false,
-        error:error && error.message ? error.message : "Kesalahan server."
+    .withFailureHandler(function (error) {
+      sendToParent(event.origin, {
+        type: 'SMPQR_BRIDGE_RESPONSE',
+        id: msg.id,
+        ok: false,
+        error: error && error.message ? error.message : 'Kesalahan server.'
       });
     });
+
   try {
-    runner[msg.method].apply(runner, Array.isArray(msg.args) ? msg.args : []);
+    runner[msg.method].apply(runner, args);
   } catch (error) {
-    sendResponse(event.source, event.origin, {
-      type:"SMPQR_BRIDGE_RESPONSE", id:msg.id, ok:false,
-      error:error.message || "Kesalahan pemanggilan backend."
+    sendToParent(event.origin, {
+      type: 'SMPQR_BRIDGE_RESPONSE',
+      id: msg.id,
+      ok: false,
+      error: error && error.message ? error.message : 'Kesalahan pemanggilan backend.'
     });
   }
 });
