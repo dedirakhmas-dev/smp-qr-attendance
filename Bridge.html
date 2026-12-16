@@ -7,7 +7,7 @@ const ALLOWED_METHODS = ["activateSchool", "createInitialAdmin", "deleteAttendan
 // GANTI dengan origin Vercel produksi yang tepat (tanpa path dan tanpa slash akhir).
 // Contoh: https://smp-qr-attendance.vercel.app
 const TRUSTED_PARENT_ORIGINS = [
-  "https://NAMA-PROYEK-ANDA.vercel.app"
+  "https://smp-qr-attendance.vercel.app"
 ];
 function isTrustedOrigin(origin) {
   return !!origin && TRUSTED_PARENT_ORIGINS.includes(origin);
