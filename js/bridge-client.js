@@ -90,6 +90,11 @@
   }
 
   window.addEventListener('message', function (event) {
+     console.log('[SMPQR BRIDGE DEBUG]', {
+  origin: event.origin,
+  data: event.data,
+  sourceMatch: event.source === bridgeFrame.contentWindow
+});
     if (!bridgeFrame || event.source !== bridgeFrame.contentWindow) return;
     if (!isTrustedGoogleOrigin(event.origin)) return;
 
