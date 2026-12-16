@@ -46,7 +46,9 @@
   window.addEventListener("message", event => {
     if (!bridgeFrame || event.source !== bridgeFrame.contentWindow) return;
     const originHost = (() => { try { return new URL(event.origin).hostname; } catch (_) { return ""; } })();
-    if (!originHost.endsWith("google.com") && !originHost.endsWith("googleusercontent.com")) return;
+    const trustedGoogleOrigin = originHost === "script.google.com" ||
+      (originHost.endsWith(".googleusercontent.com") && originHost !== "googleusercontent.com");
+    if (!trustedGoogleOrigin) return;
     const msg = event.data || {};
     if (msg.type !== "SMPQR_BRIDGE_RESPONSE") return;
     const item = pending.get(msg.id);
@@ -65,7 +67,7 @@
         id,
         method,
         args
-      }, "*");
+      }, BRIDGE_ORIGIN);
       setTimeout(() => {
         const item = pending.get(id);
         if (!item) return;
