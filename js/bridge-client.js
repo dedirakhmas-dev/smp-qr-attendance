@@ -169,6 +169,12 @@
   ========================================= */
 
   window.addEventListener('message', function (event) {
+     console.log('[PARENT RECEIVED MESSAGE]', {
+  origin: event.origin,
+  data: event.data,
+  sourceMatch: !!bridgeFrame &&
+    event.source === bridgeFrame.contentWindow
+});
 
     // Pastikan iframe sudah tersedia.
     if (!bridgeFrame || !bridgeFrame.contentWindow) {
