@@ -53,21 +53,28 @@ function sendResponse(target, origin, data) {
   target.postMessage(data, origin);
 }
 
-/*
- * PENTING:
- * Kirim sinyal READY setelah dokumen Bridge selesai dimuat.
- */
+/* =========================================
+   KIRIM READY LANGSUNG KE VERCEL
+========================================= */
+
 window.addEventListener("load", function() {
-  window.parent.postMessage({
-    type: "SMPQR_BRIDGE_READY"
+  window.top.postMessage({
+    type: "SMPQR_BRIDGE_READY",
+    href: location.href
   }, "*");
+
+  console.log("[SMPQR BRIDGE] READY SENT TO TOP");
 });
 
-/*
- * Menerima permintaan dari frontend Vercel.
- */
+/* =========================================
+   TERIMA REQUEST DARI VERCEL
+========================================= */
+
 window.addEventListener("message", function(event) {
-  if (event.source !== window.parent) return;
+
+  // Request harus berasal langsung dari window.top.
+  if (event.source !== window.top) return;
+
   if (!isTrustedOrigin(event.origin)) return;
 
   const msg = event.data || {};
