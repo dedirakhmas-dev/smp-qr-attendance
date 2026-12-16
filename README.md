@@ -46,3 +46,10 @@ Frontend ini dikonversi dari `Index.html`, `Styles.html`, dan `Scripts.html` pad
 - `saveAttendanceType`
 - `saveMasterData`
 
+## Pengamanan Bridge
+
+Sebelum deploy, buka `Bridge.html` pada project Apps Script dan ganti
+`https://NAMA-PROYEK-ANDA.vercel.app` di `TRUSTED_PARENT_ORIGINS` dengan
+origin Vercel produksi yang tepat. Jangan gunakan wildcard `*.vercel.app`.
+Di `js/config.js`, isi `BRIDGE_URL` dengan URL Web App Apps Script yang
+berakhiran `/exec?bridge=1`.
