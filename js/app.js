@@ -3463,9 +3463,10 @@ function renderScannerPage() {
   document.getElementById('m9Stop')
     .addEventListener('click', m9StopScanner);
 
-  document.getElementById('m9Schedule')
+    document.getElementById('m9Schedule')
     .addEventListener('change', function() {
       M9_STATE.selectedSchedule = this.value;
+      M9_STATE.seenInSession = new Set();
       m9RenderScheduleInfo();
     });
 
@@ -3816,6 +3817,8 @@ function m9UpdateQueueBadge_() {
 }
 
 function m9OnQrDecoded(decodedText) {
+  if (!M9_STATE.scanning) return;
+  if (!M9_STATE.selectedSchedule) return;
   if (!M9_STATE.selectedSchedule) return;
   const payload = String(decodedText || '').trim();
   if (!payload) return;
