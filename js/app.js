@@ -4485,7 +4485,7 @@ function renderSchoolIdentityPage() {
     <div class="m9-page">
       <div class="m9-heading">
         <div>
-          <span class="m9-eyebrow">ADMIN • IDENTITAS</span>
+          <span class="m9-eyebrow">M2 • IDENTITAS</span>
           <h2>Identitas Sekolah</h2>
           <p>Kelola informasi dasar sekolah yang tersimpan pada database dan konfigurasi sistem.</p>
         </div>
@@ -4495,49 +4495,68 @@ function renderSchoolIdentityPage() {
         </button>
       </div>
 
-      <div id="siMessage" style="margin-bottom:12px;"></div>
+      <div id="siMessage" style="margin-bottom:14px;"></div>
+
+      <div class="m9-info-grid" style="margin-bottom:16px;">
+        <div class="m9-info-card">
+          <span>School ID</span>
+          <strong id="siSchoolId" style="font-size:13px; word-break:break-all;">Memuat...</strong>
+        </div>
+        <div class="m9-info-card">
+          <span>Installation ID</span>
+          <strong id="siInstallationId" style="font-size:13px; word-break:break-all;">Memuat...</strong>
+        </div>
+        <div class="m9-info-card">
+          <span>Versi Aplikasi &amp; DB</span>
+          <strong id="siVersions" style="font-size:13px;">-</strong>
+        </div>
+      </div>
 
       <section class="m9-panel">
-        <form id="siForm" style="display:grid; gap:14px; max-width:640px;">
-          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">
-            <div>
-              <label style="display:block; font-size:13px; font-weight:600; margin-bottom:4px;">NPSN (8 Digit)</label>
-              <input type="text" id="siNpsn" class="m9-select" maxlength="8" inputmode="numeric" required placeholder="Contoh: 20504413">
-            </div>
-            <div>
-              <label style="display:block; font-size:13px; font-weight:600; margin-bottom:4px;">Status</label>
-              <select id="siStatus" class="m9-select">
-                <option value="AKTIF">AKTIF</option>
-                <option value="NONAKTIF">NONAKTIF</option>
-              </select>
-            </div>
-          </div>
-
+        <div class="m9-panel-heading">
           <div>
-            <label style="display:block; font-size:13px; font-weight:600; margin-bottom:4px;">Nama Sekolah</label>
-            <input type="text" id="siNamaSekolah" class="m9-select" maxlength="150" required placeholder="Nama lengkap sekolah">
+            <h3><i class="bi bi-building"></i> Form Data Sekolah</h3>
+            <p>Perubahan NPSN dan Nama Sekolah akan disinkronkan ke sheet Identitas_Sekolah dan properti sistem.</p>
+          </div>
+        </div>
+
+        <form id="siForm" style="display:grid; gap:14px; max-width:680px;">
+          <div class="m9-schedule-control" style="margin-bottom:0;">
+            <label for="siNpsn">NPSN (8 Digit)</label>
+            <input
+              type="text"
+              id="siNpsn"
+              class="m9-select"
+              maxlength="8"
+              inputmode="numeric"
+              required
+              placeholder="Contoh: 20504413"
+            >
+            <small>Wajib 8 digit angka sesuai data pokok sekolah.</small>
           </div>
 
-          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; background:#f8fafc; padding:12px; border-radius:10px; border:1px solid #e2e8f0;">
-            <div>
-              <small style="display:block; color:#64748b;">School ID</small>
-              <strong id="siSchoolId" style="font-size:13px; word-break:break-all;">-</strong>
-            </div>
-            <div>
-              <small style="display:block; color:#64748b;">Installation ID</small>
-              <strong id="siInstallationId" style="font-size:13px; word-break:break-all;">-</strong>
-            </div>
-            <div>
-              <small style="display:block; color:#64748b;">Versi Aplikasi</small>
-              <strong id="siAppVersion" style="font-size:13px;">-</strong>
-            </div>
-            <div>
-              <small style="display:block; color:#64748b;">Versi Database</small>
-              <strong id="siDbVersion" style="font-size:13px;">-</strong>
-            </div>
+          <div class="m9-schedule-control" style="margin-bottom:0;">
+            <label for="siNamaSekolah">Nama Sekolah</label>
+            <input
+              type="text"
+              id="siNamaSekolah"
+              class="m9-select"
+              maxlength="150"
+              required
+              placeholder="Nama lengkap sekolah"
+            >
+            <small>Ditampilkan pada identitas sistem dan laporan.</small>
           </div>
 
-          <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+          <div class="m9-schedule-control" style="margin-bottom:0;">
+            <label for="siStatus">Status Identitas</label>
+            <select id="siStatus" class="m9-select">
+              <option value="AKTIF">AKTIF</option>
+              <option value="NONAKTIF">NONAKTIF</option>
+            </select>
+          </div>
+
+          <div class="m9-camera-actions" style="justify-content:flex-end; margin-top:4px;">
             <button type="submit" class="m9-btn-primary" id="siSaveBtn">
               <i class="bi bi-check-lg"></i>
               Simpan Identitas
@@ -4557,25 +4576,44 @@ function renderSchoolIdentityPage() {
 function siShowMessage(isSuccess, text) {
   const el = document.getElementById('siMessage');
   if (!el) return;
-  el.innerHTML = `<div style="padding:10px 12px; border-radius:8px; font-size:13px; background:${isSuccess ? '#dcfce7' : '#fee2e2'}; color:${isSuccess ? '#166534' : '#991b1b'};">${escapeHtml(text)}</div>`;
+  const bg = isSuccess ? '#dcfce7' : '#fee2e2';
+  const fg = isSuccess ? '#166534' : '#991b1b';
+  const icon = isSuccess ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill';
+
+  el.innerHTML = `
+    <div style="display:flex; align-items:center; gap:8px; padding:10px 14px; border-radius:10px; font-size:13px; background:${bg}; color:${fg};">
+      <i class="bi ${icon}"></i>
+      <span>${escapeHtml(text)}</span>
+    </div>
+  `;
 }
 
 function siFillForm(data) {
   const d = data || {};
-  document.getElementById('siNpsn').value = d.npsn || '';
-  document.getElementById('siNamaSekolah').value = d.nama_sekolah || '';
-  document.getElementById('siStatus').value = d.status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF';
-  document.getElementById('siSchoolId').textContent = d.school_id || '-';
-  document.getElementById('siInstallationId').textContent = d.installation_id || '-';
-  document.getElementById('siAppVersion').textContent = d.versi_aplikasi || '-';
-  document.getElementById('siDbVersion').textContent = d.versi_database || '-';
+  const npsnEl = document.getElementById('siNpsn');
+  const namaEl = document.getElementById('siNamaSekolah');
+  const statusEl = document.getElementById('siStatus');
+  const schoolIdEl = document.getElementById('siSchoolId');
+  const installIdEl = document.getElementById('siInstallationId');
+  const versionsEl = document.getElementById('siVersions');
+
+  if (npsnEl) npsnEl.value = d.npsn || '';
+  if (namaEl) namaEl.value = d.nama_sekolah || '';
+  if (statusEl) statusEl.value = d.status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF';
+  if (schoolIdEl) schoolIdEl.textContent = d.school_id || '-';
+  if (installIdEl) installIdEl.textContent = d.installation_id || '-';
+  if (versionsEl) {
+    const appVer = d.versi_aplikasi || '-';
+    const dbVer = d.versi_database || '-';
+    versionsEl.textContent = 'App ' + appVer + ' • DB ' + dbVer;
+  }
 }
 
 function siLoadIdentity() {
   const btn = document.getElementById('siRefreshBtn');
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Memuat...';
   }
 
   google.script.run
@@ -4603,8 +4641,10 @@ function siLoadIdentity() {
 function siHandleSubmit(e) {
   e.preventDefault();
   const btn = document.getElementById('siSaveBtn');
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Menyimpan...';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Menyimpan...';
+  }
 
   const payload = {
     npsn: document.getElementById('siNpsn').value.trim(),
@@ -4614,8 +4654,10 @@ function siHandleSubmit(e) {
 
   google.script.run
     .withSuccessHandler(function(res) {
-      btn.disabled = false;
-      btn.innerHTML = '<i class="bi bi-check-lg"></i> Simpan Identitas';
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-check-lg"></i> Simpan Identitas';
+      }
 
       if (!res || !res.success) {
         siShowMessage(false, res && res.message ? res.message : 'Gagal menyimpan identitas sekolah.');
@@ -4628,9 +4670,12 @@ function siHandleSubmit(e) {
       siShowMessage(true, res.message || 'Identitas sekolah berhasil diperbarui.');
     })
     .withFailureHandler(function(err) {
-      btn.disabled = false;
-      btn.innerHTML = '<i class="bi bi-check-lg"></i> Simpan Identitas';
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-check-lg"></i> Simpan Identitas';
+      }
       siShowMessage(false, err && err.message ? err.message : 'Gagal menghubungi server.');
     })
     .saveSchoolIdentityData(siGetToken(), payload);
 }
+
