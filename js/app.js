@@ -3326,6 +3326,14 @@ function renderScannerPage() {
   M9_STATE.recent = [];
   M9_STATE.selectedSchedule = '';
   M9_STATE.lastResult = null;
+  M9_STATE.queue = [];
+  M9_STATE.draining = false;
+  M9_STATE.pendingCount = 0;
+  if (M9_STATE.seenInSession && typeof M9_STATE.seenInSession.clear === 'function') {
+    M9_STATE.seenInSession.clear();
+  } else {
+    M9_STATE.seenInSession = new Set();
+  }
 
   content.innerHTML = `
     <div class="m9-page">
@@ -3714,6 +3722,10 @@ function m9StartScanner() {
 
 function m9StopScanner() {
   const scanner = M9_STATE.scanner;
+
+  // Kosongkan antrean scan yang belum sempat dikirim saat scanner dihentikan
+  M9_STATE.queue = [];
+  M9_STATE.pendingCount = 0;
 
   if (!scanner) {
     m9ResetCameraUI();
