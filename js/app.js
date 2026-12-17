@@ -4120,3 +4120,335 @@ function m9StopBeforeNavigate() {
     m9StopScanner();
   }
 }
+/* =========================================
+   MANAJEMEN PENGGUNA (CRUD FRONTEND)
+========================================= */
+
+const USER_STATE = {
+  items: [],
+  filterRole: '',
+  search: '',
+  editingId: ''
+};
+
+function uGetToken() {
+  return sessionStorage.getItem(AUTH_SESSION_KEY) || '';
+}
+
+function renderUsersPage() {
+  const content = document.getElementById('pageContent');
+  if (!content) return;
+
+  const role = String((M4_CURRENT_USER && M4_CURRENT_USER.role) || '').toLowerCase();
+  if (role !== 'admin') {
+    content.innerHTML = `
+      <div class="m9-empty">
+        <i class="bi bi-shield-lock"></i>
+        <h3>Akses Ditolak</h3>
+        <p>Menu Manajemen Pengguna hanya dapat diakses oleh Admin.</p>
+      </div>
+    `;
+    return;
+  }
+
+  content.innerHTML = `
+    <div class="m9-page">
+      <div class="m9-heading">
+        <div>
+          <span class="m9-eyebrow">ADMIN • PENGGUNA</span>
+          <h2>Manajemen Pengguna</h2>
+          <p>Kelola akun Admin, Operator, Guru, dan Kepala Sekolah.</p>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="m9-btn-secondary" id="uRefreshBtn">
+            <i class="bi bi-arrow-clockwise"></i> Muat Ulang
+          </button>
+          <button type="button" class="m9-btn-primary" id="uAddBtn">
+            <i class="bi bi-person-plus"></i> Tambah Pengguna
+          </button>
+        </div>
+      </div>
+
+      <section class="m9-panel">
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+          <input type="text" id="uSearch" class="m9-select" style="flex:1; min-width:200px;" placeholder="Cari username, nama, atau email...">
+          <select id="uFilterRole" class="m9-select" style="width:180px;">
+            <option value="">Semua Role</option>
+            <option value="admin">Admin</option>
+            <option value="operator">Operator</option>
+            <option value="guru">Guru</option>
+            <option value="kepala_sekolah">Kepala Sekolah</option>
+          </select>
+        </div>
+
+        <div id="uMessage" style="margin-bottom:10px;"></div>
+
+        <div style="overflow-x:auto;">
+          <table style="width:100%; border-collapse:collapse; font-size:14px;">
+            <thead>
+              <tr style="border-bottom:2px solid #e2e8f0; text-align:left;">
+                <th style="padding:10px;">Username</th>
+                <th style="padding:10px;">Nama Lengkap</th>
+                <th style="padding:10px;">Email</th>
+                <th style="padding:10px;">Role</th>
+                <th style="padding:10px;">Status</th>
+                <th style="padding:10px; text-align:right;">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="uTableBody">
+              <tr><td colspan="6" style="padding:16px; text-align:center;">Memuat data...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Modal Form Tambah/Edit -->
+      <div id="uModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.5); z-index:999; align-items:center; justify-content:center; padding:16px;">
+        <div style="background:#fff; border-radius:12px; width:100%; max-width:440px; padding:20px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.2);">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+            <h3 id="uModalTitle" style="margin:0;">Tambah Pengguna</h3>
+            <button type="button" id="uCloseModal" style="border:none; background:transparent; font-size:20px; cursor:pointer;">&times;</button>
+          </div>
+          <form id="uForm" style="display:grid; gap:10px;">
+            <div>
+              <label style="display:block; font-size:13px; margin-bottom:4px;">Username</label>
+              <input type="text" id="uUsername" class="m9-select" style="width:100%;" required>
+            </div>
+            <div>
+              <label style="display:block; font-size:13px; margin-bottom:4px;">Nama Lengkap</label>
+              <input type="text" id="uNama" class="m9-select" style="width:100%;" required>
+            </div>
+            <div>
+              <label style="display:block; font-size:13px; margin-bottom:4px;">Email</label>
+              <input type="email" id="uEmail" class="m9-select" style="width:100%;">
+            </div>
+            <div>
+              <label style="display:block; font-size:13px; margin-bottom:4px;">Role</label>
+              <select id="uRole" class="m9-select" style="width:100%;" required>
+                <option value="operator">Operator</option>
+                <option value="admin">Admin</option>
+                <option value="guru">Guru</option>
+                <option value="kepala_sekolah">Kepala Sekolah</option>
+              </select>
+            </div>
+            <div>
+              <label id="uPassLabel" style="display:block; font-size:13px; margin-bottom:4px;">Password</label>
+              <input type="password" id="uPassword" class="m9-select" style="width:100%;" minlength="6">
+            </div>
+            <label style="display:flex; align-items:center; gap:8px; font-size:13px;">
+              <input type="checkbox" id="uAktif" checked>
+              Akun Aktif
+            </label>
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:8px;">
+              <button type="button" class="m9-btn-secondary" id="uCancelBtn">Batal</button>
+              <button type="submit" class="m9-btn-primary" id="uSaveBtn">Simpan</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('uRefreshBtn').addEventListener('click', uLoadUsers);
+  document.getElementById('uAddBtn').addEventListener('click', function() { uOpenModal(null); });
+  document.getElementById('uCloseModal').addEventListener('click', uCloseModal);
+  document.getElementById('uCancelBtn').addEventListener('click', uCloseModal);
+
+  document.getElementById('uSearch').addEventListener('input', function() {
+    USER_STATE.search = this.value.trim().toLowerCase();
+    uRenderTable();
+  });
+
+  document.getElementById('uFilterRole').addEventListener('change', function() {
+    USER_STATE.filterRole = this.value;
+    uRenderTable();
+  });
+
+  document.getElementById('uForm').addEventListener('submit', uHandleSubmit);
+
+  uLoadUsers();
+}
+
+function uShowMessage(isSuccess, text) {
+  const el = document.getElementById('uMessage');
+  if (!el) return;
+  el.innerHTML = `<div style="padding:10px 12px; border-radius:8px; font-size:13px; background:${isSuccess ? '#dcfce7' : '#fee2e2'}; color:${isSuccess ? '#166534' : '#991b1b'};">${escapeHtml(text)}</div>`;
+  setTimeout(function() {
+    if (el) el.innerHTML = '';
+  }, 4000);
+}
+
+function uLoadUsers() {
+  const tbody = document.getElementById('uTableBody');
+  if (tbody) {
+    tbody.innerHTML = '<tr><td colspan="6" style="padding:16px; text-align:center;">Memuat data pengguna...</td></tr>';
+  }
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      if (!res || !res.success) {
+        uShowMessage(false, res && res.message ? res.message : 'Gagal memuat data pengguna.');
+        return;
+      }
+      USER_STATE.items = res.data || [];
+      uRenderTable();
+    })
+    .withFailureHandler(function(err) {
+      uShowMessage(false, err && err.message ? err.message : 'Gagal menghubungi server.');
+    })
+    .getUsersList(uGetToken());
+}
+
+function uRenderTable() {
+  const tbody = document.getElementById('uTableBody');
+  if (!tbody) return;
+
+  const filtered = USER_STATE.items.filter(function(item) {
+    const matchRole = !USER_STATE.filterRole || item.role === USER_STATE.filterRole;
+    const q = USER_STATE.search;
+    const matchSearch = !q ||
+      item.username.toLowerCase().includes(q) ||
+      item.nama_lengkap.toLowerCase().includes(q) ||
+      item.email.toLowerCase().includes(q);
+    return matchRole && matchSearch;
+  });
+
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="6" style="padding:18px; text-align:center; color:#64748b;">Tidak ada data pengguna.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(function(u) {
+    const badgeColor = u.aktif ? '#dcfce7;color:#166534' : '#fee2e2;color:#991b1b';
+    return `
+      <tr style="border-bottom:1px solid #f1f5f9;">
+        <td style="padding:10px; font-weight:600;">${escapeHtml(u.username)}</td>
+        <td style="padding:10px;">${escapeHtml(u.nama_lengkap)}</td>
+        <td style="padding:10px;">${escapeHtml(u.email || '-')}</td>
+        <td style="padding:10px; text-transform:capitalize;">${escapeHtml(u.role.replace('_', ' '))}</td>
+        <td style="padding:10px;">
+          <span style="padding:3px 8px; border-radius:99px; font-size:12px; background:${badgeColor};">
+            ${u.aktif ? 'Aktif' : 'Nonaktif'}
+          </span>
+        </td>
+        <td style="padding:10px; text-align:right; white-space:nowrap;">
+          <button type="button" class="m9-btn-secondary" style="padding:4px 8px; font-size:12px;" onclick="uEditById('${escapeHtml(u.id)}')">
+            <i class="bi bi-pencil"></i> Edit
+          </button>
+          <button type="button" class="m9-btn-secondary" style="padding:4px 8px; font-size:12px; color:#b91c1c;" onclick="uDeleteById('${escapeHtml(u.id)}', '${escapeHtml(u.username)}')">
+            <i class="bi bi-trash"></i> Hapus
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function uOpenModal(user) {
+  const modal = document.getElementById('uModal');
+  const title = document.getElementById('uModalTitle');
+  const usernameEl = document.getElementById('uUsername');
+  const namaEl = document.getElementById('uNama');
+  const emailEl = document.getElementById('uEmail');
+  const roleEl = document.getElementById('uRole');
+  const passEl = document.getElementById('uPassword');
+  const passLabel = document.getElementById('uPassLabel');
+  const aktifEl = document.getElementById('uAktif');
+
+  if (user) {
+    USER_STATE.editingId = user.id;
+    title.textContent = 'Edit Pengguna';
+    usernameEl.value = user.username;
+    usernameEl.disabled = true;
+    namaEl.value = user.nama_lengkap;
+    emailEl.value = user.email;
+    roleEl.value = user.role;
+    passEl.value = '';
+    passEl.required = false;
+    passLabel.textContent = 'Password Baru (kosongkan jika tidak diubah)';
+    aktifEl.checked = !!user.aktif;
+  } else {
+    USER_STATE.editingId = '';
+    title.textContent = 'Tambah Pengguna';
+    usernameEl.value = '';
+    usernameEl.disabled = false;
+    namaEl.value = '';
+    emailEl.value = '';
+    roleEl.value = 'operator';
+    passEl.value = '';
+    passEl.required = true;
+    passLabel.textContent = 'Password (min. 6 karakter)';
+    aktifEl.checked = true;
+  }
+
+  modal.style.display = 'flex';
+}
+
+function uCloseModal() {
+  const modal = document.getElementById('uModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function uEditById(id) {
+  const user = USER_STATE.items.find(function(u) { return u.id === id; });
+  if (user) uOpenModal(user);
+}
+
+function uHandleSubmit(e) {
+  e.preventDefault();
+  const btn = document.getElementById('uSaveBtn');
+  btn.disabled = true;
+  btn.textContent = 'Menyimpan...';
+
+  const payload = {
+    id: USER_STATE.editingId,
+    username: document.getElementById('uUsername').value.trim(),
+    nama_lengkap: document.getElementById('uNama').value.trim(),
+    email: document.getElementById('uEmail').value.trim(),
+    role: document.getElementById('uRole').value,
+    password: document.getElementById('uPassword').value,
+    aktif: document.getElementById('uAktif').checked
+  };
+
+  const runner = google.script.run
+    .withSuccessHandler(function(res) {
+      btn.disabled = false;
+      btn.textContent = 'Simpan';
+      if (!res || !res.success) {
+        uShowMessage(false, res && res.message ? res.message : 'Gagal menyimpan data.');
+        return;
+      }
+      uCloseModal();
+      uShowMessage(true, res.message);
+      uLoadUsers();
+    })
+    .withFailureHandler(function(err) {
+      btn.disabled = false;
+      btn.textContent = 'Simpan';
+      uShowMessage(false, err && err.message ? err.message : 'Gagal menghubungi server.');
+    });
+
+  if (USER_STATE.editingId) {
+    runner.updateUserRecord(uGetToken(), payload);
+  } else {
+    runner.createUserRecord(uGetToken(), payload);
+  }
+}
+
+function uDeleteById(id, username) {
+  if (!confirm('Hapus pengguna "' + username + '"? Tindakan ini tidak dapat dibatalkan.')) return;
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      if (!res || !res.success) {
+        uShowMessage(false, res && res.message ? res.message : 'Gagal menghapus pengguna.');
+        return;
+      }
+      uShowMessage(true, res.message);
+      uLoadUsers();
+    })
+    .withFailureHandler(function(err) {
+      uShowMessage(false, err && err.message ? err.message : 'Gagal menghubungi server.');
+    })
+    .deleteUserRecord(uGetToken(), id);
+}
