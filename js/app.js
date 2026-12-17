@@ -3763,126 +3763,154 @@ function m9ResetCameraUI() {
 ========================================= */
 
 const M9_SCAN_CONFIG = {
-  SUCCESS_COOLDOWN: 500,
-  ERROR_COOLDOWN: 800,
+  NEXT_SCAN_DELAY: 250,
+  ERROR_COOLDOWN: 600,
   MAX_RECENT: 10
 };
 
+Object.assign(M9_STATE, {
+  queue: [],
+  draining: false,
+  seenInSession: new Set(),
+  pendingCount: 0
+});
+
+function m9GetLocalClock_() {
+  const now = new Date();
+  const pad = function(n) { return String(n).padStart(2, '0'); };
+  return {
+    date: now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()),
+    time: pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds())
+  };
+}
+
+function m9UpdateQueueBadge_() {
+  const el = document.getElementById('m9ScheduleInfo');
+  if (!el) return;
+  const selected = M9_STATE.schedules.find(function(item) {
+    return String(item.id) === String(M9_STATE.selectedSchedule);
+  });
+  if (!selected) return;
+
+  const base =
+    selected.jenis_nama + ' • ' +
+    selected.jam_mulai + ' sampai ' +
+    selected.jam_selesai +
+    ' • Toleransi ' + selected.toleransi_menit + ' menit';
+
+  el.textContent = M9_STATE.pendingCount > 0
+    ? base + ' • Antrean sinkronisasi: ' + M9_STATE.pendingCount
+    : base;
+}
+
 function m9OnQrDecoded(decodedText) {
-  if (M9_STATE.processing) return;
   if (!M9_STATE.selectedSchedule) return;
-  if (!decodedText) return;
+  const payload = String(decodedText || '').trim();
+  if (!payload) return;
 
+  const parts = payload.split('|');
+  if (
+    parts.length !== 3 ||
+    parts[0] !== 'SMPQR' ||
+    parts[1] !== '1' ||
+    !/^[A-F0-9]{64}$/i.test(parts[2])
+  ) {
+    if (!M9_STATE.processing) {
+      M9_STATE.processing = true;
+      m9ShowResult(false, 'QR Code tidak valid atau format tidak dikenali.', null);
+      m9PlayBeep(false);
+      setTimeout(function() { M9_STATE.processing = false; }, M9_SCAN_CONFIG.ERROR_COOLDOWN);
+    }
+    return;
+  }
+
+  const qrToken = parts[2].toUpperCase();
+  const clock = m9GetLocalClock_();
+  const sessionKey = [clock.date, M9_STATE.selectedSchedule, qrToken].join('|');
+
+  if (M9_STATE.seenInSession.has(sessionKey)) {
+    if (!M9_STATE.processing) {
+      M9_STATE.processing = true;
+      m9ShowResult(false, 'QR ini baru saja dipindai pada sesi ini.', null);
+      m9PlayBeep(false);
+      setTimeout(function() { M9_STATE.processing = false; }, M9_SCAN_CONFIG.ERROR_COOLDOWN);
+    }
+    return;
+  }
+
+  if (M9_STATE.processing) return;
   M9_STATE.processing = true;
+  M9_STATE.seenInSession.add(sessionKey);
 
-  const startedAt = performance.now();
-  const token = m9GetToken();
-  const scheduleId = M9_STATE.selectedSchedule;
+  M9_STATE.queue.push({
+    token: m9GetToken(),
+    payload: payload,
+    scheduleId: M9_STATE.selectedSchedule,
+    sessionKey: sessionKey,
+    scanMeta: clock,
+    startedAt: performance.now()
+  });
+
+  M9_STATE.pendingCount = M9_STATE.queue.length;
+  m9UpdateQueueBadge_();
+  m9PlayBeep(true);
 
   const result = document.getElementById('m9Result');
-
   if (result) {
     result.innerHTML = `
       <div class="m9-result-loading">
         <div class="spinner-border"></div>
-        <strong>Mencatat kehadiran...</strong>
+        <strong>QR terbaca (${escapeHtml(clock.time)}) • Mengirim ke server...</strong>
       </div>
     `;
   }
 
-  function finishProcessing(delay) {
-    setTimeout(function() {
-      M9_STATE.processing = false;
-    }, delay);
-  }
+  m9DrainQueue_();
 
-  function logDuration(status) {
-    const duration = Math.round(performance.now() - startedAt);
+  setTimeout(function() {
+    M9_STATE.processing = false;
+  }, M9_SCAN_CONFIG.NEXT_SCAN_DELAY);
+}
 
-    console.info('[M9 SCAN PERFORMANCE]', {
-      status: status,
-      duration_ms: duration,
-      schedule_id: scheduleId,
-      timestamp: new Date().toISOString()
-    });
+function m9DrainQueue_() {
+  if (M9_STATE.draining || !M9_STATE.queue.length) return;
+  M9_STATE.draining = true;
 
-    return duration;
-  }
+  const job = M9_STATE.queue.shift();
+  M9_STATE.pendingCount = M9_STATE.queue.length + 1;
+  m9UpdateQueueBadge_();
 
   google.script.run
     .withSuccessHandler(function(response) {
-      const duration = logDuration(
-        response && response.success ? 'SUCCESS' : 'REJECTED'
-      );
+      const duration = Math.round(performance.now() - job.startedAt);
+      console.info('[M9 SCAN PERFORMANCE]', {
+        status: response && response.success ? 'SUCCESS' : 'REJECTED',
+        duration_ms: duration,
+        schedule_id: job.scheduleId
+      });
 
       if (!response) {
-        m9ShowResult(
-          false,
-          'Server tidak memberikan respons.',
-          null
-        );
-        finishProcessing(M9_SCAN_CONFIG.ERROR_COOLDOWN);
-        return;
-      }
-
-      if (response.success) {
-        m9ShowResult(
-          true,
-          response.message,
-          response.attendance
-        );
-
-        m9PlayBeep(true);
-
+        M9_STATE.seenInSession.delete(job.sessionKey);
+        m9ShowResult(false, 'Server tidak memberikan respons.', null);
+      } else if (response.success) {
+        m9ShowResult(true, response.message, response.attendance);
         if (response.attendance) {
           M9_STATE.recent.unshift(response.attendance);
-          M9_STATE.recent = M9_STATE.recent.slice(
-            0,
-            M9_SCAN_CONFIG.MAX_RECENT
-          );
+          M9_STATE.recent = M9_STATE.recent.slice(0, M9_SCAN_CONFIG.MAX_RECENT);
           m9RenderRecent();
         }
-
-        console.info(
-          '[M9 SCAN] Pencatatan berhasil:',
-          duration + ' ms'
-        );
-
-        finishProcessing(M9_SCAN_CONFIG.SUCCESS_COOLDOWN);
-        return;
+      } else {
+        if (!response.duplicate) {
+          M9_STATE.seenInSession.delete(job.sessionKey);
+        }
+        m9ShowResult(false, response.message, response.attendance || null);
       }
-
-      m9ShowResult(
-        false,
-        response.message,
-        response.attendance || null
-      );
-
-      m9PlayBeep(false);
-
-      if (response.duplicate && response.attendance) {
-        M9_STATE.lastResult = response.attendance;
-      }
-
-      finishProcessing(M9_SCAN_CONFIG.ERROR_COOLDOWN);
     })
     .withFailureHandler(function(error) {
-      logDuration('SERVER_ERROR');
-
-      m9ShowResult(
-        false,
-        error?.message || 'Gagal menghubungi server.',
-        null
-      );
-
-      m9PlayBeep(false);
-      finishProcessing(M9_SCAN_CONFIG.ERROR_COOLDOWN);
+      M9_STATE.seenInSession.delete(job.sessionKey);
+      m9ShowResult(false, error?.message || 'Gagal menghubungi server.', null);
     })
-    .recordQrAttendance(
-      token,
-      decodedText,
-      scheduleId
-    );
+    .finally ? null : null;
 }
 
 /* =========================================
