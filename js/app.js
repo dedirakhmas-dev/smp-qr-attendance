@@ -1017,7 +1017,7 @@ function navigatePage(page) {
   }*/
 
   if (page === 'pengguna' && M4_CURRENT_USER.role === 'admin') {
-    renderMasterDataPage('pengguna');
+    renderUsersPage('pengguna');
     return;
   }
 
