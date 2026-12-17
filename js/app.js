@@ -3776,8 +3776,8 @@ function m9ResetCameraUI() {
 ========================================= */
 
 const M9_SCAN_CONFIG = {
-  NEXT_SCAN_DELAY: 250,
-  ERROR_COOLDOWN: 600,
+  NEXT_SCAN_DELAY: 1000,   // Jeda 1 detik agar kartu QR sempat dijauhkan
+  ERROR_COOLDOWN: 1200,
   MAX_RECENT: 10
 };
 
@@ -3790,7 +3790,10 @@ Object.assign(M9_STATE, {
 
 function m9GetLocalClock_() {
   const now = new Date();
-  const pad = function(n) { return String(n).padStart(2, '0'); };
+  const pad = function(n) {
+    return String(n).padStart(2, '0');
+  };
+
   return {
     date: now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()),
     time: pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds())
@@ -3800,6 +3803,7 @@ function m9GetLocalClock_() {
 function m9UpdateQueueBadge_() {
   const el = document.getElementById('m9ScheduleInfo');
   if (!el) return;
+
   const selected = M9_STATE.schedules.find(function(item) {
     return String(item.id) === String(M9_STATE.selectedSchedule);
   });
@@ -3817,9 +3821,9 @@ function m9UpdateQueueBadge_() {
 }
 
 function m9OnQrDecoded(decodedText) {
-  if (!M9_STATE.scanning) return;
+  if (!M9_STATE.scanning || M9_STATE.processing) return;
   if (!M9_STATE.selectedSchedule) return;
-  if (!M9_STATE.selectedSchedule) return;
+
   const payload = String(decodedText || '').trim();
   if (!payload) return;
 
@@ -3830,12 +3834,12 @@ function m9OnQrDecoded(decodedText) {
     parts[1] !== '1' ||
     !/^[A-F0-9]{64}$/i.test(parts[2])
   ) {
-    if (!M9_STATE.processing) {
-      M9_STATE.processing = true;
-      m9ShowResult(false, 'QR Code tidak valid atau format tidak dikenali.', null);
-      m9PlayBeep(false);
-      setTimeout(function() { M9_STATE.processing = false; }, M9_SCAN_CONFIG.ERROR_COOLDOWN);
-    }
+    M9_STATE.processing = true;
+    m9ShowResult(false, 'QR Code tidak valid atau format tidak dikenali.', null);
+    m9PlayBeep(false);
+    setTimeout(function() {
+      M9_STATE.processing = false;
+    }, M9_SCAN_CONFIG.ERROR_COOLDOWN);
     return;
   }
 
@@ -3844,16 +3848,15 @@ function m9OnQrDecoded(decodedText) {
   const sessionKey = [clock.date, M9_STATE.selectedSchedule, qrToken].join('|');
 
   if (M9_STATE.seenInSession.has(sessionKey)) {
-    if (!M9_STATE.processing) {
-      M9_STATE.processing = true;
-      m9ShowResult(false, 'QR ini baru saja dipindai pada sesi ini.', null);
-      m9PlayBeep(false);
-      setTimeout(function() { M9_STATE.processing = false; }, M9_SCAN_CONFIG.ERROR_COOLDOWN);
-    }
+    M9_STATE.processing = true;
+    m9ShowResult(false, 'QR ini baru saja dipindai pada sesi ini.', null);
+    m9PlayBeep(false);
+    setTimeout(function() {
+      M9_STATE.processing = false;
+    }, M9_SCAN_CONFIG.ERROR_COOLDOWN);
     return;
   }
 
-  if (M9_STATE.processing) return;
   M9_STATE.processing = true;
   M9_STATE.seenInSession.add(sessionKey);
 
@@ -3895,13 +3898,28 @@ function m9DrainQueue_() {
   M9_STATE.pendingCount = M9_STATE.queue.length + 1;
   m9UpdateQueueBadge_();
 
+  function finishJob() {
+    M9_STATE.draining = false;
+    M9_STATE.pendingCount = M9_STATE.queue.length;
+    m9UpdateQueueBadge_();
+
+    if (M9_STATE.queue.length > 0) {
+      m9DrainQueue_();
+    }
+  }
+
+  console.info('[M9 SCAN] Mengirim ke server:', {
+    schedule_id: job.scheduleId,
+    time: job.scanMeta.time
+  });
+
   google.script.run
     .withSuccessHandler(function(response) {
       const duration = Math.round(performance.now() - job.startedAt);
       console.info('[M9 SCAN PERFORMANCE]', {
         status: response && response.success ? 'SUCCESS' : 'REJECTED',
         duration_ms: duration,
-        schedule_id: job.scheduleId
+        response: response
       });
 
       if (!response) {
@@ -3920,12 +3938,21 @@ function m9DrainQueue_() {
         }
         m9ShowResult(false, response.message, response.attendance || null);
       }
+
+      finishJob();
     })
     .withFailureHandler(function(error) {
+      console.error('[M9 SCAN ERROR]', error);
       M9_STATE.seenInSession.delete(job.sessionKey);
-      m9ShowResult(false, error?.message || 'Gagal menghubungi server.', null);
+      m9ShowResult(false, error && error.message ? error.message : 'Gagal menghubungi server.', null);
+      finishJob();
     })
-    .finally ? null : null;
+    .recordQrAttendance(
+      job.token,
+      job.payload,
+      job.scheduleId,
+      job.scanMeta
+    );
 }
 
 /* =========================================
