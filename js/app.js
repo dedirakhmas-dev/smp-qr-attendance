@@ -1053,6 +1053,11 @@ function navigatePage(page) {
     return;
   }
 
+  if (page === 'sekolah') {
+    renderSchoolIdentityPage();
+    return;
+  }
+
   const title = menu.label;
   setPageTitle(title);
 
@@ -4449,4 +4454,183 @@ function uDeleteById(id, username) {
       uShowMessage(false, err && err.message ? err.message : 'Gagal menghubungi server.');
     })
     .deleteUserRecord(uGetToken(), id);
+}
+/* =========================================
+   IDENTITAS SEKOLAH (ADMIN ONLY)
+========================================= */
+
+function siGetToken() {
+  return sessionStorage.getItem(AUTH_SESSION_KEY) || '';
+}
+
+function renderSchoolIdentityPage() {
+  const content = document.getElementById('pageContent');
+  if (!content) return;
+
+  setPageTitle('Identitas Sekolah');
+
+  const role = String((M4_CURRENT_USER && M4_CURRENT_USER.role) || '').toLowerCase();
+  if (role !== 'admin') {
+    content.innerHTML = `
+      <div class="m9-empty">
+        <i class="bi bi-shield-lock"></i>
+        <h3>Akses Ditolak</h3>
+        <p>Menu Identitas Sekolah hanya dapat diakses oleh Admin.</p>
+      </div>
+    `;
+    return;
+  }
+
+  content.innerHTML = `
+    <div class="m9-page">
+      <div class="m9-heading">
+        <div>
+          <span class="m9-eyebrow">ADMIN • IDENTITAS</span>
+          <h2>Identitas Sekolah</h2>
+          <p>Kelola informasi dasar sekolah yang tersimpan pada database dan konfigurasi sistem.</p>
+        </div>
+        <button type="button" class="m9-refresh" id="siRefreshBtn">
+          <i class="bi bi-arrow-clockwise"></i>
+          Muat Ulang
+        </button>
+      </div>
+
+      <div id="siMessage" style="margin-bottom:12px;"></div>
+
+      <section class="m9-panel">
+        <form id="siForm" style="display:grid; gap:14px; max-width:640px;">
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">
+            <div>
+              <label style="display:block; font-size:13px; font-weight:600; margin-bottom:4px;">NPSN (8 Digit)</label>
+              <input type="text" id="siNpsn" class="m9-select" maxlength="8" inputmode="numeric" required placeholder="Contoh: 20504413">
+            </div>
+            <div>
+              <label style="display:block; font-size:13px; font-weight:600; margin-bottom:4px;">Status</label>
+              <select id="siStatus" class="m9-select">
+                <option value="AKTIF">AKTIF</option>
+                <option value="NONAKTIF">NONAKTIF</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label style="display:block; font-size:13px; font-weight:600; margin-bottom:4px;">Nama Sekolah</label>
+            <input type="text" id="siNamaSekolah" class="m9-select" maxlength="150" required placeholder="Nama lengkap sekolah">
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; background:#f8fafc; padding:12px; border-radius:10px; border:1px solid #e2e8f0;">
+            <div>
+              <small style="display:block; color:#64748b;">School ID</small>
+              <strong id="siSchoolId" style="font-size:13px; word-break:break-all;">-</strong>
+            </div>
+            <div>
+              <small style="display:block; color:#64748b;">Installation ID</small>
+              <strong id="siInstallationId" style="font-size:13px; word-break:break-all;">-</strong>
+            </div>
+            <div>
+              <small style="display:block; color:#64748b;">Versi Aplikasi</small>
+              <strong id="siAppVersion" style="font-size:13px;">-</strong>
+            </div>
+            <div>
+              <small style="display:block; color:#64748b;">Versi Database</small>
+              <strong id="siDbVersion" style="font-size:13px;">-</strong>
+            </div>
+          </div>
+
+          <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+            <button type="submit" class="m9-btn-primary" id="siSaveBtn">
+              <i class="bi bi-check-lg"></i>
+              Simpan Identitas
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  `;
+
+  document.getElementById('siRefreshBtn').addEventListener('click', siLoadIdentity);
+  document.getElementById('siForm').addEventListener('submit', siHandleSubmit);
+
+  siLoadIdentity();
+}
+
+function siShowMessage(isSuccess, text) {
+  const el = document.getElementById('siMessage');
+  if (!el) return;
+  el.innerHTML = `<div style="padding:10px 12px; border-radius:8px; font-size:13px; background:${isSuccess ? '#dcfce7' : '#fee2e2'}; color:${isSuccess ? '#166534' : '#991b1b'};">${escapeHtml(text)}</div>`;
+}
+
+function siFillForm(data) {
+  const d = data || {};
+  document.getElementById('siNpsn').value = d.npsn || '';
+  document.getElementById('siNamaSekolah').value = d.nama_sekolah || '';
+  document.getElementById('siStatus').value = d.status === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF';
+  document.getElementById('siSchoolId').textContent = d.school_id || '-';
+  document.getElementById('siInstallationId').textContent = d.installation_id || '-';
+  document.getElementById('siAppVersion').textContent = d.versi_aplikasi || '-';
+  document.getElementById('siDbVersion').textContent = d.versi_database || '-';
+}
+
+function siLoadIdentity() {
+  const btn = document.getElementById('siRefreshBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+  }
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Muat Ulang';
+      }
+      if (!res || !res.success) {
+        siShowMessage(false, res && res.message ? res.message : 'Gagal memuat identitas sekolah.');
+        return;
+      }
+      siFillForm(res.data);
+    })
+    .withFailureHandler(function(err) {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Muat Ulang';
+      }
+      siShowMessage(false, err && err.message ? err.message : 'Gagal menghubungi server.');
+    })
+    .getSchoolIdentity(siGetToken());
+}
+
+function siHandleSubmit(e) {
+  e.preventDefault();
+  const btn = document.getElementById('siSaveBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Menyimpan...';
+
+  const payload = {
+    npsn: document.getElementById('siNpsn').value.trim(),
+    nama_sekolah: document.getElementById('siNamaSekolah').value.trim(),
+    status: document.getElementById('siStatus').value
+  };
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-check-lg"></i> Simpan Identitas';
+
+      if (!res || !res.success) {
+        siShowMessage(false, res && res.message ? res.message : 'Gagal menyimpan identitas sekolah.');
+        return;
+      }
+
+      if (res.data) {
+        siFillForm(res.data);
+      }
+      siShowMessage(true, res.message || 'Identitas sekolah berhasil diperbarui.');
+    })
+    .withFailureHandler(function(err) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-check-lg"></i> Simpan Identitas';
+      siShowMessage(false, err && err.message ? err.message : 'Gagal menghubungi server.');
+    })
+    .saveSchoolIdentityData(siGetToken(), payload);
 }
