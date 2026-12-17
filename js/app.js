@@ -4157,7 +4157,7 @@ function renderUsersPage() {
         <div>
           <span class="m9-eyebrow">ADMIN • PENGGUNA</span>
           <h2>Manajemen Pengguna</h2>
-          <p>Kelola akun Admin, Operator, Guru, dan Kepala Sekolah.</p>
+          <p>Kelola akun Admin, Operator dan BK.</p>
         </div>
         <div style="display:flex; gap:8px;">
           <button type="button" class="m9-btn-secondary" id="uRefreshBtn">
@@ -4226,8 +4226,7 @@ function renderUsersPage() {
               <select id="uRole" class="m9-select" style="width:100%;" required>
                 <option value="operator">Operator</option>
                 <option value="admin">Admin</option>
-                <option value="guru">Guru</option>
-                <option value="kepala_sekolah">Kepala Sekolah</option>
+                <option value="bk">BK</option>
               </select>
             </div>
             <div>
