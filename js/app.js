@@ -4176,8 +4176,7 @@ function renderUsersPage() {
             <option value="">Semua Role</option>
             <option value="admin">Admin</option>
             <option value="operator">Operator</option>
-            <option value="guru">Guru</option>
-            <option value="kepala_sekolah">Kepala Sekolah</option>
+            <option value="bk">BK</option>
           </select>
         </div>
 
