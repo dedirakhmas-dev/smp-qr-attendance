@@ -806,7 +806,7 @@ const M4_MENU = {
     { id: 'manual', label: 'Absensi Manual', icon: 'bi-pencil-square' },
     { id: 'laporan', label: 'Laporan Absensi', icon: 'bi-file-earmark-bar-graph' },
     { id: 'monitoring', label: 'Monitoring Siswa', icon: 'bi-person-lines-fill' },
-    { id: 'riwayat', label: 'Absensi Terakhir', icon: 'bi-clock-history' },
+    { id: 'terakhir', label: 'Absensi Terakhir', icon: 'bi-clock-history' },
     { section: 'PENGATURAN SISTEM' },
     { id: 'pengguna', label: 'Manajemen Pengguna', icon: 'bi-person-gear' },
     { id: 'sekolah', label: 'Identitas Sekolah', icon: 'bi-building' }
@@ -828,7 +828,7 @@ const M4_MENU = {
     { id: 'dashboard', label: 'Dashboard', icon: 'bi-grid-1x2-fill' },
     { id: 'scanner', label: 'Pemindaian QR', icon: 'bi-qr-code-scan' },
     { id: 'manual', label: 'Absensi Manual', icon: 'bi-pencil-square' },
-    { id: 'riwayat', label: 'Absensi Terakhir', icon: 'bi-clock-history' }
+    { id: 'terakhir', label: 'Absensi Terakhir', icon: 'bi-clock-history' }
   ]
 };
 
@@ -1073,6 +1073,11 @@ function navigatePage(page) {
 
   if (page === 'laporan') {
     renderAttendanceReportPage();
+    return;
+  }
+
+  if (page === 'terakhir' || page === 'absensi-terakhir') {
+    renderRecentAttendancePage();
     return;
   }
 
@@ -6082,4 +6087,287 @@ function m12RenderReport() {
   tbody.innerHTML = logs.length ? logs.map(function(l) {
     return `<tr><td>${escapeHtml(l.tanggal)}</td><td>${escapeHtml(l.jam)}</td><td><strong>${escapeHtml(l.nama)}</strong></td><td>${escapeHtml(l.kelas)}</td><td>${escapeHtml(l.sesi)}</td><td><strong>${escapeHtml(l.status)}</strong></td><td>${escapeHtml(l.metode)}</td><td>${escapeHtml(l.keterangan || '-')}</td></tr>`;
   }).join('') : '<tr><td colspan="8" style="text-align:center;padding:16px;">Tidak ada log pada rentang ini.</td></tr>';
+}
+
+/* =========================================
+   M13 - ABSENSI TERAKHIR
+========================================= */
+
+const M13_STATE = {
+  loading: false,
+  pollSec: 30,
+  timerId: null,
+  canCorrect: false,
+  logs: [],
+  optionsLoaded: false
+};
+
+function m13GetToken() {
+  return sessionStorage.getItem(AUTH_SESSION_KEY) || '';
+}
+
+function m13StopPolling() {
+  if (M13_STATE.timerId) {
+    clearInterval(M13_STATE.timerId);
+    M13_STATE.timerId = null;
+  }
+}
+
+function m13ResetPolling() {
+  m13StopPolling();
+  const dot = document.getElementById('m13LiveDot');
+  if (dot) dot.classList.toggle('off', M13_STATE.pollSec <= 0);
+  if (M13_STATE.pollSec > 0) {
+    M13_STATE.timerId = setInterval(function() {
+      if (!document.getElementById('m13TableBody')) {
+        m13StopPolling();
+        return;
+      }
+      m13Load(true);
+    }, M13_STATE.pollSec * 1000);
+  }
+}
+
+function m13RelativeTime(sortMs) {
+  if (!sortMs) return '-';
+  const diffSec = Math.max(0, Math.floor((Date.now() - Number(sortMs)) / 1000));
+  if (diffSec < 60) return diffSec + ' dtk lalu';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return diffMin + ' mnt lalu';
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return diffHr + ' jam lalu';
+  return Math.floor(diffHr / 24) + ' hr lalu';
+}
+
+function m13SetLoading(isLoading) {
+  M13_STATE.loading = Boolean(isLoading);
+  document.querySelectorAll('.m13-summary .m13-card').forEach(function(c) {
+    c.classList.toggle('is-loading', M13_STATE.loading);
+  });
+
+  const tbody = document.getElementById('m13TableBody');
+  if (M13_STATE.loading && tbody && !M13_STATE.logs.length) {
+    tbody.innerHTML = Array.from({ length: 6 }, function() {
+      return '<tr>' + Array.from({ length: 9 }, function() {
+        return '<td><div class="m13-skel m13-skel-line"></div></td>';
+      }).join('') + '</tr>';
+    }).join('');
+  }
+}
+
+function renderRecentAttendancePage() {
+  const content = document.getElementById('pageContent');
+  if (!content) return;
+  setPageTitle('Absensi Terakhir');
+  m13StopPolling();
+  M13_STATE.optionsLoaded = false;
+
+  content.innerHTML = `
+    <div class="m13-page">
+      <div class="m13-heading">
+        <div>
+          <span class="m9-eyebrow">M13 • FEED REAL-TIME</span>
+          <h2><span class="m13-live-dot" id="m13LiveDot"></span>Absensi Terakhir</h2>
+          <p>Pantau scan QR, input manual, dan koreksi kehadiran terbaru secara berurutan.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <select id="m13PollSelect" class="m13-select">
+            <option value="0">Auto-Refresh: Off</option>
+            <option value="15">15 Detik</option>
+            <option value="30" selected>30 Detik</option>
+            <option value="60">60 Detik</option>
+          </select>
+          <button type="button" class="m13-btn m13-btn-light" id="m13RefreshBtn">
+            <i class="bi bi-arrow-clockwise"></i> Muat Ulang
+          </button>
+        </div>
+      </div>
+
+      <div class="m13-summary">
+        <div class="m13-card is-loading"><span>1 Jam Terakhir</span><strong id="m13Sum1h">0</strong><div class="m13-skel m13-skel-val"></div></div>
+        <div class="m13-card is-loading"><span>Total Hari Ini</span><strong id="m13SumToday">0</strong><div class="m13-skel m13-skel-val"></div></div>
+        <div class="m13-card is-loading"><span>Manual / Koreksi</span><strong id="m13SumManual">0</strong><div class="m13-skel m13-skel-val"></div></div>
+        <div class="m13-card is-loading"><span>Update Terakhir</span><strong id="m13SumTime">--:--:--</strong><div class="m13-skel m13-skel-val"></div></div>
+      </div>
+
+      <section class="m13-panel">
+        <div id="m13Alert"></div>
+        <div class="m13-toolbar">
+          <input type="search" id="m13Search" class="m13-input" placeholder="Cari nama siswa, NIS, kelas, atau sesi...">
+          <select id="m13Class" class="m13-select"><option value="">Semua Kelas</option></select>
+          <select id="m13Schedule" class="m13-select"><option value="">Semua Sesi</option></select>
+          <select id="m13Status" class="m13-select">
+            <option value="">Semua Status</option>
+            <option value="Hadir">Hadir</option>
+            <option value="Terlambat">Terlambat</option>
+            <option value="Izin">Izin</option>
+            <option value="Sakit">Sakit</option>
+            <option value="Alpa">Alpa</option>
+          </select>
+          <select id="m13Method" class="m13-select">
+            <option value="">Semua Metode</option>
+            <option value="qr">qr</option>
+            <option value="manual">manual</option>
+            <option value="bk_monitoring">bk_monitoring</option>
+          </select>
+        </div>
+
+        <div class="m13-table-wrap">
+          <table class="m13-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Waktu</th>
+                <th>Siswa</th>
+                <th>Kelas</th>
+                <th>Sesi</th>
+                <th>Status</th>
+                <th>Metode &amp; Operator</th>
+                <th>Keterangan</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="m13TableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  `;
+
+  document.getElementById('m13RefreshBtn').addEventListener('click', function() { m13Load(false); });
+  document.getElementById('m13PollSelect').addEventListener('change', function() {
+    M13_STATE.pollSec = Number(this.value || 0);
+    m13ResetPolling();
+  });
+
+  ['m13Search', 'm13Class', 'm13Schedule', 'm13Status', 'm13Method'].forEach(function(id) {
+    const el = document.getElementById(id);
+    el.addEventListener(id === 'm13Search' ? 'input' : 'change', function() {
+      m13Load(true);
+    });
+  });
+
+  m13SetLoading(true);
+  m13Load(false);
+  m13ResetPolling();
+}
+
+function m13Load(silent) {
+  if (M13_STATE.loading) return;
+  if (!silent) m13SetLoading(true);
+
+  const params = {
+    limit: 80,
+    q: (document.getElementById('m13Search') && document.getElementById('m13Search').value.trim()) || '',
+    kelas_id: (document.getElementById('m13Class') && document.getElementById('m13Class').value) || '',
+    pengaturan_absensi_id: (document.getElementById('m13Schedule') && document.getElementById('m13Schedule').value) || '',
+    status: (document.getElementById('m13Status') && document.getElementById('m13Status').value) || '',
+    metode: (document.getElementById('m13Method') && document.getElementById('m13Method').value) || ''
+  };
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      m13SetLoading(false);
+      if (!res || !res.success) {
+        const alertEl = document.getElementById('m13Alert');
+        if (alertEl) {
+          alertEl.innerHTML = `<div class="m10-alert error">${escapeHtml((res && res.message) || 'Gagal memuat absensi terakhir.')}</div>`;
+        }
+        return;
+      }
+
+      M13_STATE.canCorrect = Boolean(res.can_correct);
+      M13_STATE.logs = res.logs || [];
+
+      if (!M13_STATE.optionsLoaded && res.options) {
+        const clsEl = document.getElementById('m13Class');
+        const schEl = document.getElementById('m13Schedule');
+        if (clsEl) {
+          clsEl.innerHTML = '<option value="">Semua Kelas</option>' + (res.options.classes || []).map(function(c) {
+            return `<option value="${escapeHtml(c.id)}">${escapeHtml(c.nama_kelas)}</option>`;
+          }).join('');
+        }
+        if (schEl) {
+          schEl.innerHTML = '<option value="">Semua Sesi</option>' + (res.options.schedules || []).map(function(s) {
+            return `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nama_pengaturan)}</option>`;
+          }).join('');
+        }
+        M13_STATE.optionsLoaded = true;
+      }
+
+      const sum = res.summary || {};
+      document.getElementById('m13Sum1h').textContent = String(sum.last_1h || 0);
+      document.getElementById('m13SumToday').textContent = String(sum.today_total || 0);
+      document.getElementById('m13SumManual').textContent = String(sum.manual_or_correction || 0);
+      document.getElementById('m13SumTime').textContent = String(sum.server_time || '--:--:--');
+
+      m13RenderTable();
+    })
+    .withFailureHandler(function(err) {
+      m13SetLoading(false);
+      const alertEl = document.getElementById('m13Alert');
+      if (alertEl) {
+        alertEl.innerHTML = `<div class="m10-alert error">${escapeHtml((err && err.message) || 'Gagal menghubungi server.')}</div>`;
+      }
+    })
+    .getRecentAttendanceLogs(m13GetToken(), params);
+}
+
+function m13RenderTable() {
+  const tbody = document.getElementById('m13TableBody');
+  if (!tbody) return;
+
+  const logs = M13_STATE.logs || [];
+  if (!logs.length) {
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:18px;color:#64748b;">Belum ada log kehadiran yang cocok.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = logs.map(function(r, idx) {
+    const statusRaw = String(r.status || 'Hadir');
+    const slug = ['hadir', 'terlambat', 'izin', 'sakit', 'alpa'].includes(statusRaw.toLowerCase())
+      ? statusRaw.toLowerCase()
+      : 'hadir';
+
+    const canOpenCorrect = M13_STATE.canCorrect && r.id && typeof m10OpenCorrectModal === 'function';
+    const actionHtml = canOpenCorrect
+      ? `<button type="button" class="m10-action-btn" onclick="m13OpenCorrectFromFeed('${escapeHtml(r.id)}')">
+           <i class="bi bi-pencil-square"></i> Koreksi
+         </button>`
+      : '-';
+
+    return `
+      <tr>
+        <td><strong>${idx + 1}</strong></td>
+        <td>
+          <strong>${escapeHtml(r.jam || '-')}</strong>
+          <span class="m13-rel">${escapeHtml(r.tanggal || '-')} • ${escapeHtml(m13RelativeTime(r.sort_ms))}</span>
+        </td>
+        <td>
+          <strong>${escapeHtml(r.nama || 'Siswa')}</strong>
+          ${r.nis ? `<span class="m13-rel">NIS: ${escapeHtml(r.nis)}</span>` : ''}
+        </td>
+        <td>${escapeHtml(r.kelas || '-')}</td>
+        <td>${escapeHtml(r.sesi || '-')}</td>
+        <td><span class="m10-status ${slug}">${escapeHtml(statusRaw)}</span></td>
+        <td>
+          <span class="m10-method-badge">${escapeHtml(r.metode || 'qr')}</span>
+          <span class="m13-rel">Op: ${escapeHtml(r.operator_nama || '-')}</span>
+        </td>
+        <td>${escapeHtml(r.keterangan || '-')}</td>
+        <td>${actionHtml}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function m13OpenCorrectFromFeed(recordId) {
+  const target = (M13_STATE.logs || []).find(function(r) { return String(r.id) === String(recordId); });
+  if (!target || typeof m10OpenCorrectModal !== 'function') return;
+
+  if (typeof M10_STATE !== 'undefined' && Array.isArray(M10_STATE.records)) {
+    const exists = M10_STATE.records.some(function(r) { return String(r.id) === String(recordId); });
+    if (!exists) M10_STATE.records.unshift(target);
+  }
+  m10OpenCorrectModal(recordId);
 }
