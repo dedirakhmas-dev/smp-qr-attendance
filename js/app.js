@@ -805,8 +805,8 @@ const M4_MENU = {
     { id: 'scanner', label: 'Pemindaian QR', icon: 'bi-qr-code-scan', stage: 'M9' },
     { id: 'manual', label: 'Absensi Manual', icon: 'bi-pencil-square', stage: 'M12' },
     { id: 'laporan', label: 'Laporan Absensi', icon: 'bi-file-earmark-bar-graph', stage: 'M13' },
-    { id: 'monitoring', label: 'Monitoring Siswa', icon: 'bi-person-lines-fill', stage: 'M13' }
-    { id: 'riwayat', label: 'Absensi Terakhir', icon: 'bi-clock-history', stage: 'M12' }
+    { id: 'monitoring', label: 'Monitoring Siswa', icon: 'bi-person-lines-fill', stage: 'M13' },
+    { id: 'riwayat', label: 'Absensi Terakhir', icon: 'bi-clock-history', stage: 'M12' },
     { section: 'PENGATURAN SISTEM' },
     { id: 'pengguna', label: 'Manajemen Pengguna', icon: 'bi-person-gear', stage: 'M4' },
     { id: 'sekolah', label: 'Identitas Sekolah', icon: 'bi-building', stage: 'M2' }
