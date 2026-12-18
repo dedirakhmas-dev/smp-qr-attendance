@@ -3005,3 +3005,35 @@ body {
     display: none !important;
   }
 }
+
+/* =========================================
+   M13 - ABSENSI TERAKHIR
+========================================= */
+.m13-page{display:flex;flex-direction:column;gap:16px}
+.m13-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.m13-heading h2{margin:4px 0;color:var(--primary);font-size:23px;font-weight:800}
+.m13-heading p{margin:0;color:var(--muted);font-size:12px}
+.m13-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.m13-card{background:#fff;border:1px solid var(--border);border-radius:14px;padding:15px}
+.m13-card span{display:block;font-size:11px;color:var(--muted)}
+.m13-card strong{display:block;font-size:22px;font-weight:800;color:var(--primary);margin-top:5px}
+.m13-panel{background:#fff;border:1px solid var(--border);border-radius:16px;padding:18px}
+.m13-toolbar{display:grid;grid-template-columns:2fr repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.m13-input,.m13-select{min-height:40px;border:1px solid #dbe3ef;border-radius:10px;padding:8px 11px;font-size:12px;background:#fff;color:var(--text)}
+.m13-table-wrap{overflow-x:auto;border:1px solid #edf1f6;border-radius:12px}
+.m13-table{width:100%;border-collapse:collapse;min-width:860px}
+.m13-table th{background:#f8fafc;color:var(--muted);font-size:10px;text-transform:uppercase;padding:11px 12px;text-align:left;border-bottom:1px solid #e8edf4}
+.m13-table td{padding:11px 12px;border-bottom:1px solid #edf1f6;font-size:12px;vertical-align:middle}
+.m13-rel{display:block;font-size:10px;color:var(--muted);margin-top:2px}
+.m13-live-dot{display:inline-block;width:8px;height:8px;border-radius:999px;background:#16a34a;margin-right:6px}
+.m13-live-dot.off{background:#94a3b8}
+.m13-btn{min-height:38px;border:0;border-radius:9px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.m13-btn-light{background:#edf2f8;color:var(--primary)}
+.m13-skel{background:linear-gradient(90deg,#eef2f7 25%,#f8fafc 50%,#eef2f7 75%);background-size:200% 100%;animation:m12Shimmer 1.35s ease-in-out infinite;border-radius:8px}
+.m13-skel-val{height:24px;width:62%;margin-top:6px;display:none}
+.m13-skel-line{height:14px;width:100%}
+.m13-card.is-loading strong{display:none}
+.m13-card.is-loading .m13-skel-val{display:block}
+@media(max-width:1024px){.m13-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:768px){.m13-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.m13-summary,.m13-toolbar{grid-template-columns:1fr}}
