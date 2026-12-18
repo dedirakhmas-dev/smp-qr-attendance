@@ -799,6 +799,7 @@ const M4_MENU = {
     { id: 'semester', label: 'Semester', icon: 'bi-calendar2-week' },
     { id: 'kelas', label: 'Data Kelas', icon: 'bi-door-open' },
     { id: 'siswa', label: 'Data Siswa', icon: 'bi-people' },
+    { id: 'libur', label: 'Kalender Libur', icon: 'bi-calendar-x' },
     { section: 'MANAJEMEN ABSENSI' },
     { id: 'qr', label: 'Manajemen QR Code', icon: 'bi-qr-code' },
     { id: 'pengaturan', label: 'Pengaturan Absensi', icon: 'bi-clock-history' },
@@ -1080,6 +1081,12 @@ function navigatePage(page) {
     renderRecentAttendancePage();
     return;
   }
+
+  if (page === 'libur') {
+    renderHolidayCalendarPage();
+    return;
+  }
+
 
   const title = menu.label;
   setPageTitle(title);
@@ -3363,6 +3370,10 @@ function renderScannerPage() {
     M9_STATE.seenInSession = new Set();
   }
 
+  const holidayBannerHtml = typeof hcRenderBannerHtml === 'function'
+    ? hcRenderBannerHtml('m9HolidayBanner')
+    : '<div class="hc-banner" id="m9HolidayBanner"><i class="bi bi-calendar-x-fill"></i><div><strong id="m9HolidayBannerTitle">Sedang Libur</strong><span id="m9HolidayBannerDesc"></span></div></div>';
+
   content.innerHTML = `
     <div class="m9-page">
 
@@ -3377,6 +3388,8 @@ function renderScannerPage() {
           Muat Ulang
         </button>
       </div>
+
+      ${holidayBannerHtml}
 
       <div class="m9-info-grid">
         <div class="m9-info-card">
@@ -3491,7 +3504,7 @@ function renderScannerPage() {
   document.getElementById('m9Stop')
     .addEventListener('click', m9StopScanner);
 
-    document.getElementById('m9Schedule')
+  document.getElementById('m9Schedule')
     .addEventListener('change', function() {
       M9_STATE.selectedSchedule = this.value;
       M9_STATE.seenInSession = new Set();
@@ -3538,6 +3551,10 @@ function m9LoadData() {
 
       document.getElementById('m9Time').textContent =
         response.time || '--:--:--';
+
+      if (typeof hcCheckHolidayForPage === 'function') {
+        hcCheckHolidayForPage('m9HolidayBanner', response.date || '', '');
+      }
 
       m9RenderSchedules();
       m9RenderRecent();
@@ -4811,6 +4828,10 @@ function renderManualAttendancePage() {
   M10_STATE.selectedStudentId = '';
   M10_STATE.selectedStudentLabel = '';
 
+  const holidayBannerHtml = typeof hcRenderBannerHtml === 'function'
+    ? hcRenderBannerHtml('m10HolidayBanner')
+    : '<div class="hc-banner" id="m10HolidayBanner"><i class="bi bi-calendar-x-fill"></i><div><strong id="m10HolidayBannerTitle">Sedang Libur</strong><span id="m10HolidayBannerDesc"></span></div></div>';
+
   content.innerHTML = `
     <div class="m10-page">
       <div class="m10-heading">
@@ -4824,6 +4845,8 @@ function renderManualAttendancePage() {
           Muat Ulang
         </button>
       </div>
+
+      ${holidayBannerHtml}
 
       <div class="m10-info-grid">
         <div class="m10-info-card">
@@ -5368,6 +5391,14 @@ function m10LoadBootstrap() {
       if (timeEl) timeEl.textContent = M10_STATE.time || '--:--:--';
       if (stCountEl) stCountEl.textContent = String(M10_STATE.students.length);
       if (recCountEl) recCountEl.textContent = String(M10_STATE.records.length);
+
+      if (typeof hcCheckHolidayForPage === 'function') {
+        const selectedStudent = (M10_STATE.students || []).find(function(s) {
+          return String(s.id) === String(M10_STATE.selectedStudentId || '');
+        });
+        const classId = selectedStudent ? (selectedStudent.kelas_id || '') : '';
+        hcCheckHolidayForPage('m10HolidayBanner', M10_STATE.date || '', classId);
+      }
 
       m10PopulateSchedules();
       m10RenderTable();
@@ -6462,4 +6493,344 @@ function ensureCorrectModal_() {
   });
 
   return modal;
+}
+
+/* =========================================
+   KALENDER LIBUR
+========================================= */
+
+const HC_STATE = {
+  items: [],
+  classes: [],
+  editingId: ''
+};
+
+function hcGetToken() {
+  return sessionStorage.getItem(AUTH_SESSION_KEY) || '';
+}
+
+function hcRenderBannerHtml(id) {
+  return `
+    <div class="hc-banner" id="${escapeHtml(id || 'hcHolidayBanner')}">
+      <i class="bi bi-calendar-x-fill"></i>
+      <div>
+        <strong id="${escapeHtml((id || 'hcHolidayBanner') + 'Title')}">Sedang Libur</strong>
+        <span id="${escapeHtml((id || 'hcHolidayBanner') + 'Desc')}"></span>
+      </div>
+    </div>
+  `;
+}
+
+function hcApplyBanner(bannerId, info) {
+  const box = document.getElementById(bannerId);
+  if (!box) return;
+  const titleEl = document.getElementById(bannerId + 'Title');
+  const descEl = document.getElementById(bannerId + 'Desc');
+
+  if (!info || !info.is_holiday) {
+    box.classList.remove('show');
+    return;
+  }
+
+  if (titleEl) titleEl.textContent = info.message || 'Sedang Libur';
+  if (descEl) {
+    const rangeTxt = info.tanggal_mulai === info.tanggal_selesai
+      ? info.tanggal_mulai
+      : (info.tanggal_mulai + ' s/d ' + info.tanggal_selesai);
+    descEl.textContent = 'Periode: ' + rangeTxt + ' • Kategori: ' + String(info.category || 'sekolah').toUpperCase();
+  }
+  box.classList.add('show');
+}
+
+function hcCheckHolidayForPage(bannerId, dateStr, classId) {
+  const token = hcGetToken();
+  if (!token || typeof google === 'undefined' || !google.script || !google.script.run) return;
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      hcApplyBanner(bannerId, res);
+    })
+    .withFailureHandler(function() {
+      // Abaikan error banner agar tidak mengganggu alur utama
+    })
+    .getHolidayStatusForDate(dateStr || '', classId || '');
+}
+
+function renderHolidayCalendarPage() {
+  const content = document.getElementById('pageContent');
+  if (!content) return;
+  setPageTitle('Kalender Libur');
+
+  const role = String((M4_CURRENT_USER && M4_CURRENT_USER.role) || '').toLowerCase();
+  const isAdmin = role === 'admin';
+
+  content.innerHTML = `
+    <div class="hc-page">
+      <div class="hc-heading">
+        <div>
+          <span class="m9-eyebrow">JADWAL • KALENDER LIBUR</span>
+          <h2>Kalender Libur</h2>
+          <p>Catat hari libur nasional, cuti bersama, atau libur sekolah. Keterangan otomatis muncul di Scan &amp; Manual.</p>
+        </div>
+        <button type="button" class="m12-btn m12-btn-light" id="hcRefreshBtn">
+          <i class="bi bi-arrow-clockwise"></i> Muat Ulang
+        </button>
+      </div>
+
+      ${hcRenderBannerHtml('hcTodayBanner')}
+      <div id="hcAlert"></div>
+
+      ${isAdmin ? `
+        <section class="hc-panel">
+          <h3 id="hcFormTitle" style="margin:0 0 12px;font-size:15px;">Tambah Hari Libur</h3>
+          <form id="hcForm">
+            <input type="hidden" id="hcId">
+            <div class="hc-form-grid">
+              <div class="hc-field">
+                <label for="hcStart">Tanggal Mulai</label>
+                <input type="date" id="hcStart" class="hc-input" required>
+              </div>
+              <div class="hc-field">
+                <label for="hcEnd">Tanggal Selesai</label>
+                <input type="date" id="hcEnd" class="hc-input" required>
+              </div>
+              <div class="hc-field">
+                <label for="hcCategory">Kategori</label>
+                <select id="hcCategory" class="hc-select">
+                  <option value="sekolah">Libur Sekolah</option>
+                  <option value="nasional">Libur Nasional</option>
+                  <option value="cuti">Cuti Bersama</option>
+                  <option value="semester">Libur Semester</option>
+                </select>
+              </div>
+              <div class="hc-field">
+                <label for="hcName">Nama Hari Libur</label>
+                <input type="text" id="hcName" class="hc-input" required placeholder="Contoh: Libur Semester Ganjil">
+              </div>
+              <div class="hc-field">
+                <label for="hcClass">Cakupan Kelas</label>
+                <select id="hcClass" class="hc-select"><option value="SEMUA">Semua Kelas</option></select>
+              </div>
+              <div class="hc-field">
+                <label for="hcNote">Keterangan (Tampil di Scan/Manual)</label>
+                <input type="text" id="hcNote" class="hc-input" placeholder="Contoh: Kegiatan belajar mengajar ditiadakan">
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:10px;flex-wrap:wrap;">
+              <label style="font-size:12px;display:inline-flex;align-items:center;gap:6px;">
+                <input type="checkbox" id="hcActive" checked> Aktif
+              </label>
+              <div style="display:flex;gap:8px;">
+                <button type="button" class="m12-btn m12-btn-light" id="hcCancelBtn">Reset</button>
+                <button type="submit" class="m12-btn m12-btn-primary" id="hcSaveBtn">
+                  <i class="bi bi-check-lg"></i> Simpan
+                </button>
+              </div>
+            </div>
+          </form>
+        </section>
+      ` : ''}
+
+      <section class="hc-panel">
+        <div class="hc-toolbar">
+          <input type="search" id="hcSearch" class="hc-input" style="flex:1;min-width:200px;" placeholder="Cari nama libur, keterangan, atau kelas...">
+          <input type="number" id="hcYear" class="hc-input" style="width:120px;" placeholder="Tahun (2026)">
+          <select id="hcStatus" class="hc-select">
+            <option value="">Semua Status</option>
+            <option value="aktif">Aktif</option>
+            <option value="nonaktif">Nonaktif</option>
+          </select>
+        </div>
+
+        <div class="hc-table-wrap">
+          <table class="hc-table">
+            <thead>
+              <tr>
+                <th>Periode</th>
+                <th>Nama Libur</th>
+                <th>Kategori</th>
+                <th>Kelas</th>
+                <th>Keterangan</th>
+                <th>Status</th>
+                ${isAdmin ? '<th>Aksi</th>' : ''}
+              </tr>
+            </thead>
+            <tbody id="hcTbody">
+              <tr><td colspan="${isAdmin ? 7 : 6}" style="text-align:center;padding:16px;">Memuat data...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  `;
+
+  document.getElementById('hcRefreshBtn').addEventListener('click', hcLoad);
+  ['hcSearch', 'hcYear', 'hcStatus'].forEach(function(id) {
+    document.getElementById(id).addEventListener(id === 'hcSearch' ? 'input' : 'change', hcLoad);
+  });
+
+  if (isAdmin) {
+    document.getElementById('hcForm').addEventListener('submit', hcSubmit);
+    document.getElementById('hcCancelBtn').addEventListener('click', hcResetForm);
+    document.getElementById('hcStart').addEventListener('change', function() {
+      const endEl = document.getElementById('hcEnd');
+      if (endEl && !endEl.value) endEl.value = this.value;
+    });
+  }
+
+  hcLoad();
+}
+
+function hcAlert(ok, msg) {
+  const el = document.getElementById('hcAlert');
+  if (!el) return;
+  el.innerHTML = `<div class="m10-alert ${ok ? 'success' : 'error'}">${escapeHtml(msg)}</div>`;
+}
+
+function hcResetForm() {
+  HC_STATE.editingId = '';
+  const idEl = document.getElementById('hcId');
+  const titleEl = document.getElementById('hcFormTitle');
+  if (idEl) idEl.value = '';
+  if (titleEl) titleEl.textContent = 'Tambah Hari Libur';
+  const form = document.getElementById('hcForm');
+  if (form) form.reset();
+  const classEl = document.getElementById('hcClass');
+  if (classEl) classEl.value = 'SEMUA';
+  const activeEl = document.getElementById('hcActive');
+  if (activeEl) activeEl.checked = true;
+}
+
+function hcLoad() {
+  const params = {
+    q: (document.getElementById('hcSearch') && document.getElementById('hcSearch').value.trim()) || '',
+    year: (document.getElementById('hcYear') && document.getElementById('hcYear').value.trim()) || '',
+    status: (document.getElementById('hcStatus') && document.getElementById('hcStatus').value) || ''
+  };
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      if (!res || !res.success) {
+        hcAlert(false, (res && res.message) || 'Gagal memuat kalender libur.');
+        return;
+      }
+      HC_STATE.items = res.items || [];
+      HC_STATE.classes = res.classes || [];
+      hcApplyBanner('hcTodayBanner', res.today_holiday);
+
+      const classSel = document.getElementById('hcClass');
+      if (classSel) {
+        const prev = classSel.value || 'SEMUA';
+        classSel.innerHTML = '<option value="SEMUA">Semua Kelas</option>' + HC_STATE.classes.map(function(c) {
+          return `<option value="${escapeHtml(c.id)}">${escapeHtml(c.nama_kelas)}</option>`;
+        }).join('');
+        classSel.value = prev;
+      }
+
+      hcRenderTable();
+    })
+    .withFailureHandler(function(err) {
+      hcAlert(false, err && err.message ? err.message : 'Gagal menghubungi server.');
+    })
+    .getHolidayCalendarList(hcGetToken(), params);
+}
+
+function hcRenderTable() {
+  const tbody = document.getElementById('hcTbody');
+  if (!tbody) return;
+  const isAdmin = String((M4_CURRENT_USER && M4_CURRENT_USER.role) || '').toLowerCase() === 'admin';
+  const items = HC_STATE.items || [];
+
+  if (!items.length) {
+    tbody.innerHTML = `<tr><td colspan="${isAdmin ? 7 : 6}" style="text-align:center;padding:16px;color:#64748b;">Belum ada jadwal libur.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = items.map(function(it) {
+    const periode = it.tanggal_mulai === it.tanggal_selesai
+      ? it.tanggal_mulai
+      : (it.tanggal_mulai + ' s/d ' + it.tanggal_selesai);
+    const statusBadge = it.aktif
+      ? '<span class="m6-status active">Aktif</span>'
+      : '<span class="m6-status inactive">Nonaktif</span>';
+
+    const actions = isAdmin
+      ? `<td>
+           <button type="button" class="m10-action-btn" onclick="hcEdit('${escapeHtml(it.id)}')">Edit</button>
+           <button type="button" class="m10-action-btn" style="color:#b91c1c;" onclick="hcDelete('${escapeHtml(it.id)}')">Hapus</button>
+         </td>`
+      : '';
+
+    return `
+      <tr>
+        <td><strong>${escapeHtml(periode)}</strong></td>
+        <td><strong>${escapeHtml(it.nama_libur)}</strong></td>
+        <td>${escapeHtml(it.kategori)}</td>
+        <td>${escapeHtml(it.kelas_nama)}</td>
+        <td>${escapeHtml(it.keterangan || '-')}</td>
+        <td>${statusBadge}</td>
+        ${actions}
+      </tr>
+    `;
+  }).join('');
+}
+
+function hcEdit(id) {
+  const it = (HC_STATE.items || []).find(function(r) { return String(r.id) === String(id); });
+  if (!it) return;
+  HC_STATE.editingId = it.id;
+  document.getElementById('hcFormTitle').textContent = 'Edit Hari Libur';
+  document.getElementById('hcId').value = it.id;
+  document.getElementById('hcStart').value = it.tanggal_mulai || '';
+  document.getElementById('hcEnd').value = it.tanggal_selesai || '';
+  document.getElementById('hcCategory').value = it.kategori || 'sekolah';
+  document.getElementById('hcName').value = it.nama_libur || '';
+  document.getElementById('hcClass').value = it.kelas_id || 'SEMUA';
+  document.getElementById('hcNote').value = it.keterangan || '';
+  document.getElementById('hcActive').checked = !!it.aktif;
+}
+
+function hcSubmit(e) {
+  e.preventDefault();
+  const btn = document.getElementById('hcSaveBtn');
+  btn.disabled = true;
+
+  const payload = {
+    id: document.getElementById('hcId').value.trim(),
+    tanggal_mulai: document.getElementById('hcStart').value,
+    tanggal_selesai: document.getElementById('hcEnd').value,
+    kategori: document.getElementById('hcCategory').value,
+    nama_libur: document.getElementById('hcName').value.trim(),
+    kelas_id: document.getElementById('hcClass').value,
+    keterangan: document.getElementById('hcNote').value.trim(),
+    aktif: document.getElementById('hcActive').checked
+  };
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      btn.disabled = false;
+      hcAlert(!!(res && res.success), (res && res.message) || 'Selesai.');
+      if (res && res.success) {
+        hcResetForm();
+        hcLoad();
+      }
+    })
+    .withFailureHandler(function(err) {
+      btn.disabled = false;
+      hcAlert(false, err && err.message ? err.message : 'Gagal menghubungi server.');
+    })
+    .saveHolidayCalendar(hcGetToken(), payload);
+}
+
+function hcDelete(id) {
+  if (!confirm('Hapus data kalender libur ini?')) return;
+  google.script.run
+    .withSuccessHandler(function(res) {
+      hcAlert(!!(res && res.success), (res && res.message) || 'Selesai.');
+      if (res && res.success) hcLoad();
+    })
+    .withFailureHandler(function(err) {
+      hcAlert(false, err && err.message ? err.message : 'Gagal menghapus.');
+    })
+    .deleteHolidayCalendar(hcGetToken(), id);
 }
