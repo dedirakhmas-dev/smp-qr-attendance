@@ -795,40 +795,40 @@ const M4_MENU = {
     { section: 'DASHBOARD' },
     { id: 'dashboard', label: 'Dashboard', icon: 'bi-grid-1x2-fill' },
     { section: 'DATA MASTER' },
-    { id: 'tahun', label: 'Tahun Pelajaran', icon: 'bi-calendar-range', stage: 'M6' },
-    { id: 'semester', label: 'Semester', icon: 'bi-calendar2-week', stage: 'M6' },
-    { id: 'kelas', label: 'Data Kelas', icon: 'bi-door-open', stage: 'M6' },
-    { id: 'siswa', label: 'Data Siswa', icon: 'bi-people', stage: 'M6' },
+    { id: 'tahun', label: 'Tahun Pelajaran', icon: 'bi-calendar-range' },
+    { id: 'semester', label: 'Semester', icon: 'bi-calendar2-week' },
+    { id: 'kelas', label: 'Data Kelas', icon: 'bi-door-open' },
+    { id: 'siswa', label: 'Data Siswa', icon: 'bi-people' },
     { section: 'MANAJEMEN ABSENSI' },
-    { id: 'qr', label: 'Manajemen QR Code', icon: 'bi-qr-code', stage: 'M7' },
-    { id: 'pengaturan', label: 'Pengaturan Absensi', icon: 'bi-clock-history', stage: 'M8' },
-    { id: 'scanner', label: 'Pemindaian QR', icon: 'bi-qr-code-scan', stage: 'M9' },
-    { id: 'manual', label: 'Absensi Manual', icon: 'bi-pencil-square', stage: 'M12' },
-    { id: 'laporan', label: 'Laporan Absensi', icon: 'bi-file-earmark-bar-graph', stage: 'M13' },
-    { id: 'monitoring', label: 'Monitoring Siswa', icon: 'bi-person-lines-fill', stage: 'M13' },
-    { id: 'riwayat', label: 'Absensi Terakhir', icon: 'bi-clock-history', stage: 'M12' },
+    { id: 'qr', label: 'Manajemen QR Code', icon: 'bi-qr-code' },
+    { id: 'pengaturan', label: 'Pengaturan Absensi', icon: 'bi-clock-history' },
+    { id: 'scanner', label: 'Pemindaian QR', icon: 'bi-qr-code-scan' },
+    { id: 'manual', label: 'Absensi Manual', icon: 'bi-pencil-square' },
+    { id: 'laporan', label: 'Laporan Absensi', icon: 'bi-file-earmark-bar-graph' },
+    { id: 'monitoring', label: 'Monitoring Siswa', icon: 'bi-person-lines-fill' },
+    { id: 'riwayat', label: 'Absensi Terakhir', icon: 'bi-clock-history' },
     { section: 'PENGATURAN SISTEM' },
-    { id: 'pengguna', label: 'Manajemen Pengguna', icon: 'bi-person-gear', stage: 'M4' },
-    { id: 'sekolah', label: 'Identitas Sekolah', icon: 'bi-building', stage: 'M2' }
+    { id: 'pengguna', label: 'Manajemen Pengguna', icon: 'bi-person-gear' },
+    { id: 'sekolah', label: 'Identitas Sekolah', icon: 'bi-building' }
   ],
 
   bk: [
     { section: 'MENU UTAMA' },
     { id: 'dashboard', label: 'Dashboard', icon: 'bi-grid-1x2-fill' },
-    { id: 'siswa', label: 'Data Siswa', icon: 'bi-people', stage: 'M6' },
-    { id: 'kelas', label: 'Data Kelas', icon: 'bi-door-open', stage: 'M6' },
-    { id: 'qr', label: 'Manajemen QR Code', icon: 'bi-qr-code', stage: 'M7' },
+    { id: 'siswa', label: 'Data Siswa', icon: 'bi-people' },
+    { id: 'kelas', label: 'Data Kelas', icon: 'bi-door-open' },
+    { id: 'qr', label: 'Manajemen QR Code', icon: 'bi-qr-code' },
     { section: 'PEMANTAUAN' },
-    { id: 'laporan', label: 'Rekap Absensi', icon: 'bi-file-earmark-bar-graph', stage: 'M13' },
-    { id: 'monitoring', label: 'Monitoring Siswa', icon: 'bi-person-lines-fill', stage: 'M13' }
+    { id: 'laporan', label: 'Rekap Absensi', icon: 'bi-file-earmark-bar-graph' },
+    { id: 'monitoring', label: 'Monitoring Siswa', icon: 'bi-person-lines-fill' }
   ],
 
   operator: [
     { section: 'OPERASIONAL' },
     { id: 'dashboard', label: 'Dashboard', icon: 'bi-grid-1x2-fill' },
-    { id: 'scanner', label: 'Pemindaian QR', icon: 'bi-qr-code-scan', stage: 'M9' },
-    { id: 'manual', label: 'Absensi Manual', icon: 'bi-pencil-square', stage: 'M12' },
-    { id: 'riwayat', label: 'Absensi Terakhir', icon: 'bi-clock-history', stage: 'M12' }
+    { id: 'scanner', label: 'Pemindaian QR', icon: 'bi-qr-code-scan' },
+    { id: 'manual', label: 'Absensi Manual', icon: 'bi-pencil-square' },
+    { id: 'riwayat', label: 'Absensi Terakhir', icon: 'bi-clock-history' }
   ]
 };
 
@@ -5160,41 +5160,6 @@ function m10PopulateSchedules() {
       const label = (sc.nama_pengaturan || sc.jenis_nama || 'Sesi') +
         ' (' + (sc.jam_mulai || '') + ' - ' + (sc.jam_selesai || '') + ')';
       return `<option value="${escapeHtml(sc.id)}">${escapeHtml(label)}</option>`;
-    }).join('');
-}
-
-function m10PopulateClassFilter() {
-  const select = document.getElementById('m10ClassFilter');
-  if (!select) return;
-
-  select.innerHTML =
-    '<option value="">Semua Kelas</option>' +
-    M10_STATE.classes.map(function(cls) {
-      return `<option value="${escapeHtml(cls.id)}">${escapeHtml(cls.nama_kelas)}</option>`;
-    }).join('');
-}
-
-function m10PopulateStudentOptions() {
-  const classSel = document.getElementById('m10ClassFilter');
-  const studentSel = document.getElementById('m10Student');
-  if (!studentSel) return;
-
-  const selectedClassId = classSel ? classSel.value : '';
-  const list = M10_STATE.students.filter(function(st) {
-    return !selectedClassId || String(st.kelas_id) === String(selectedClassId);
-  });
-
-  studentSel.disabled = false;
-  if (!list.length) {
-    studentSel.innerHTML = '<option value="">Tidak ada siswa pada kelas ini</option>';
-    return;
-  }
-
-  studentSel.innerHTML =
-    '<option value="">-- Pilih Siswa --</option>' +
-    list.map(function(st) {
-      const meta = st.nis ? ` (${st.nis} • ${st.kelas})` : ` (${st.kelas})`;
-      return `<option value="${escapeHtml(st.id)}">${escapeHtml(st.nama + meta)}</option>`;
     }).join('');
 }
 
