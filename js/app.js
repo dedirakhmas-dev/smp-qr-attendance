@@ -1058,6 +1058,11 @@ function navigatePage(page) {
     return;
   }
 
+  if (page === 'manual') {
+    renderManualAttendancePage();
+    return; 
+  }
+
   const title = menu.label;
   setPageTitle(title);
 
@@ -4736,6 +4741,436 @@ function m9RenderRecent() {
           ${status}
         </span>
       </div>
+    `;
+  }).join('');
+}
+
+/* =========================================
+   M10 - MANUAL ATTENDANCE FRONTEND
+========================================= */
+
+const M10_STATE = {
+  date: '',
+  time: '',
+  schedules: [],
+  students: [],
+  classes: [],
+  records: [],
+  filterClass: '',
+  filterStatus: '',
+  search: ''
+};
+
+function m10GetToken() {
+  return sessionStorage.getItem(AUTH_SESSION_KEY) || '';
+}
+
+function renderManualAttendancePage() {
+  const content = document.getElementById('pageContent');
+  if (!content) return;
+
+  if (typeof setPageTitle === 'function') {
+    setPageTitle('Absensi Manual');
+  }
+
+  const role = String((M4_CURRENT_USER && M4_CURRENT_USER.role) || '').toLowerCase();
+  if (!['admin', 'operator', 'guru'].includes(role)) {
+    content.innerHTML = `
+      <div class="m10-empty">
+        <i class="bi bi-shield-lock"></i>
+        <h3>Akses Ditolak</h3>
+        <p>Absensi manual hanya dapat diakses oleh Admin, Operator, dan Guru.</p>
+      </div>
+    `;
+    return;
+  }
+
+  content.innerHTML = `
+    <div class="m10-page">
+      <div class="m10-heading">
+        <div>
+          <span class="m10-eyebrow">M10 • ABSENSI MANUAL</span>
+          <h2>Absensi Manual Siswa</h2>
+          <p>Catat kehadiran siswa secara manual untuk kasus lupa kartu QR, izin, sakit, atau kondisi khusus.</p>
+        </div>
+        <button type="button" class="m10-refresh" id="m10RefreshBtn">
+          <i class="bi bi-arrow-clockwise"></i>
+          Muat Ulang
+        </button>
+      </div>
+
+      <div class="m10-info-grid">
+        <div class="m10-info-card">
+          <span>Tanggal</span>
+          <strong id="m10Date">-</strong>
+        </div>
+        <div class="m10-info-card">
+          <span>Waktu Server</span>
+          <strong id="m10Time">--:--:--</strong>
+        </div>
+        <div class="m10-info-card">
+          <span>Siswa Aktif</span>
+          <strong id="m10StudentCount">0</strong>
+        </div>
+        <div class="m10-info-card">
+          <span>Tercatat Hari Ini</span>
+          <strong id="m10RecordedCount">0</strong>
+        </div>
+      </div>
+
+      <section class="m10-panel">
+        <div class="m10-panel-heading">
+          <div>
+            <h3><i class="bi bi-pencil-square"></i> Input Kehadiran Manual</h3>
+            <p>Pilih sesi absensi, kelas/siswa, serta status kehadiran lalu simpan.</p>
+          </div>
+        </div>
+
+        <div id="m10Alert"></div>
+
+        <form id="m10Form">
+          <div class="m10-form-grid">
+            <div class="m10-field">
+              <label for="m10Schedule">Sesi Absensi</label>
+              <select id="m10Schedule" class="m10-control" required disabled>
+                <option value="">Memuat sesi...</option>
+              </select>
+            </div>
+
+            <div class="m10-field">
+              <label for="m10ClassFilter">Filter Kelas Siswa</label>
+              <select id="m10ClassFilter" class="m10-control">
+                <option value="">Semua Kelas</option>
+              </select>
+            </div>
+
+            <div class="m10-field">
+              <label for="m10Student">Siswa</label>
+              <select id="m10Student" class="m10-control" required disabled>
+                <option value="">Memuat siswa...</option>
+              </select>
+            </div>
+
+            <div class="m10-field">
+              <label for="m10Status">Status Kehadiran</label>
+              <select id="m10Status" class="m10-control" required>
+                <option value="Hadir">Hadir</option>
+                <option value="Terlambat">Terlambat</option>
+                <option value="Izin">Izin</option>
+                <option value="Sakit">Sakit</option>
+                <option value="Alpa">Alpa</option>
+              </select>
+            </div>
+
+            <div class="m10-field m10-field-wide">
+              <label for="m10Note">Keterangan (Opsional)</label>
+              <input
+                type="text"
+                id="m10Note"
+                class="m10-control"
+                maxlength="200"
+                placeholder="Contoh: Kartu QR tertinggal, surat izin orang tua, sakit demam..."
+              >
+            </div>
+          </div>
+
+          <div class="m10-form-actions">
+            <button type="reset" class="m10-btn-secondary" id="m10ResetBtn">
+              <i class="bi bi-x-circle"></i>
+              Bersihkan
+            </button>
+            <button type="submit" class="m10-btn-primary" id="m10SubmitBtn">
+              <i class="bi bi-check2-circle"></i>
+              Simpan Absensi Manual
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section class="m10-panel">
+        <div class="m10-panel-heading">
+          <div>
+            <h3><i class="bi bi-list-check"></i> Daftar Absensi Hari Ini</h3>
+            <p>Menampilkan data kehadiran hari ini termasuk pencatatan manual.</p>
+          </div>
+        </div>
+
+        <div class="m10-toolbar">
+          <div class="m10-search">
+            <i class="bi bi-search"></i>
+            <input type="text" id="m10Search" placeholder="Cari nama siswa, NIS, atau sesi...">
+          </div>
+          <select id="m10FilterStatus" class="m10-filter-select">
+            <option value="">Semua Status</option>
+            <option value="Hadir">Hadir</option>
+            <option value="Terlambat">Terlambat</option>
+            <option value="Izin">Izin</option>
+            <option value="Sakit">Sakit</option>
+            <option value="Alpa">Alpa</option>
+          </select>
+        </div>
+
+        <div class="m10-table-wrap">
+          <table class="m10-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Siswa</th>
+                <th>Kelas</th>
+                <th>Sesi</th>
+                <th>Waktu</th>
+                <th>Status</th>
+                <th>Metode</th>
+                <th>Keterangan</th>
+              </tr>
+            </thead>
+            <tbody id="m10TableBody">
+              <tr>
+                <td colspan="8" class="m10-empty">Memuat data absensi...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  `;
+
+  document.getElementById('m10RefreshBtn').addEventListener('click', m10LoadBootstrap);
+  document.getElementById('m10ClassFilter').addEventListener('change', m10PopulateStudentOptions);
+  document.getElementById('m10Form').addEventListener('submit', m10HandleSubmit);
+  document.getElementById('m10ResetBtn').addEventListener('click', function() {
+    setTimeout(m10PopulateStudentOptions, 0);
+  });
+  document.getElementById('m10Search').addEventListener('input', function() {
+    M10_STATE.search = this.value.trim().toLowerCase();
+    m10RenderTable();
+  });
+  document.getElementById('m10FilterStatus').addEventListener('change', function() {
+    M10_STATE.filterStatus = this.value;
+    m10RenderTable();
+  });
+
+  m10LoadBootstrap();
+}
+
+function m10ShowAlert(isSuccess, text) {
+  const el = document.getElementById('m10Alert');
+  if (!el) return;
+  const cls = isSuccess ? 'success' : 'error';
+  const icon = isSuccess ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill';
+  el.innerHTML = `
+    <div class="m10-alert ${cls}">
+      <i class="bi ${icon}"></i>
+      <span>${escapeHtml(text)}</span>
+    </div>
+  `;
+}
+
+function m10LoadBootstrap() {
+  const btn = document.getElementById('m10RefreshBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Memuat...';
+  }
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Muat Ulang';
+      }
+
+      if (!res || !res.success) {
+        m10ShowAlert(false, res && res.message ? res.message : 'Gagal memuat data absensi manual.');
+        return;
+      }
+
+      M10_STATE.date = res.date || '';
+      M10_STATE.time = res.time || '';
+      M10_STATE.schedules = res.schedules || [];
+      M10_STATE.students = res.students || [];
+      M10_STATE.classes = res.classes || [];
+      M10_STATE.records = res.records || [];
+
+      const dateEl = document.getElementById('m10Date');
+      const timeEl = document.getElementById('m10Time');
+      const stCountEl = document.getElementById('m10StudentCount');
+      const recCountEl = document.getElementById('m10RecordedCount');
+
+      if (dateEl) dateEl.textContent = M10_STATE.date || '-';
+      if (timeEl) timeEl.textContent = M10_STATE.time || '--:--:--';
+      if (stCountEl) stCountEl.textContent = String(M10_STATE.students.length);
+      if (recCountEl) recCountEl.textContent = String(M10_STATE.records.length);
+
+      m10PopulateSchedules();
+      m10PopulateClassFilter();
+      m10PopulateStudentOptions();
+      m10RenderTable();
+    })
+    .withFailureHandler(function(err) {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Muat Ulang';
+      }
+      m10ShowAlert(false, err && err.message ? err.message : 'Gagal menghubungi server.');
+    })
+    .getManualAttendanceBootstrap(m10GetToken());
+}
+
+function m10PopulateSchedules() {
+  const select = document.getElementById('m10Schedule');
+  if (!select) return;
+
+  if (!M10_STATE.schedules.length) {
+    select.innerHTML = '<option value="">Tidak ada jadwal aktif hari ini</option>';
+    select.disabled = true;
+    return;
+  }
+
+  select.disabled = false;
+  select.innerHTML =
+    '<option value="">-- Pilih Sesi Absensi --</option>' +
+    M10_STATE.schedules.map(function(sc) {
+      const label = (sc.nama_pengaturan || sc.jenis_nama || 'Sesi') +
+        ' (' + (sc.jam_mulai || '') + ' - ' + (sc.jam_selesai || '') + ')';
+      return `<option value="${escapeHtml(sc.id)}">${escapeHtml(label)}</option>`;
+    }).join('');
+}
+
+function m10PopulateClassFilter() {
+  const select = document.getElementById('m10ClassFilter');
+  if (!select) return;
+
+  select.innerHTML =
+    '<option value="">Semua Kelas</option>' +
+    M10_STATE.classes.map(function(cls) {
+      return `<option value="${escapeHtml(cls.id)}">${escapeHtml(cls.nama_kelas)}</option>`;
+    }).join('');
+}
+
+function m10PopulateStudentOptions() {
+  const classSel = document.getElementById('m10ClassFilter');
+  const studentSel = document.getElementById('m10Student');
+  if (!studentSel) return;
+
+  const selectedClassId = classSel ? classSel.value : '';
+  const list = M10_STATE.students.filter(function(st) {
+    return !selectedClassId || String(st.kelas_id) === String(selectedClassId);
+  });
+
+  studentSel.disabled = false;
+  if (!list.length) {
+    studentSel.innerHTML = '<option value="">Tidak ada siswa pada kelas ini</option>';
+    return;
+  }
+
+  studentSel.innerHTML =
+    '<option value="">-- Pilih Siswa --</option>' +
+    list.map(function(st) {
+      const meta = st.nis ? ` (${st.nis} • ${st.kelas})` : ` (${st.kelas})`;
+      return `<option value="${escapeHtml(st.id)}">${escapeHtml(st.nama + meta)}</option>`;
+    }).join('');
+}
+
+function m10HandleSubmit(e) {
+  e.preventDefault();
+
+  const btn = document.getElementById('m10SubmitBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Menyimpan...';
+  }
+
+  const payload = {
+    pengaturan_absensi_id: document.getElementById('m10Schedule').value,
+    siswa_id: document.getElementById('m10Student').value,
+    status: document.getElementById('m10Status').value,
+    keterangan: document.getElementById('m10Note').value.trim()
+  };
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-check2-circle"></i> Simpan Absensi Manual';
+      }
+
+      if (!res || !res.success) {
+        m10ShowAlert(false, res && res.message ? res.message : 'Gagal menyimpan absensi manual.');
+        return;
+      }
+
+      m10ShowAlert(true, res.message || 'Absensi manual berhasil disimpan.');
+      document.getElementById('m10Student').value = '';
+      document.getElementById('m10Note').value = '';
+
+      if (res.record) {
+        M10_STATE.records.unshift(res.record);
+        const recCountEl = document.getElementById('m10RecordedCount');
+        if (recCountEl) recCountEl.textContent = String(M10_STATE.records.length);
+        m10RenderTable();
+      }
+    })
+    .withFailureHandler(function(err) {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-check2-circle"></i> Simpan Absensi Manual';
+      }
+      m10ShowAlert(false, err && err.message ? err.message : 'Gagal menghubungi server.');
+    })
+    .recordManualAttendance(m10GetToken(), payload);
+}
+
+function m10RenderTable() {
+  const tbody = document.getElementById('m10TableBody');
+  if (!tbody) return;
+
+  const q = M10_STATE.search;
+  const stFilter = M10_STATE.filterStatus;
+
+  const filtered = M10_STATE.records.filter(function(r) {
+    const matchStatus = !stFilter || String(r.status) === stFilter;
+    const matchSearch = !q ||
+      String(r.nama || '').toLowerCase().includes(q) ||
+      String(r.nis || '').toLowerCase().includes(q) ||
+      String(r.kelas || '').toLowerCase().includes(q) ||
+      String(r.sesi || '').toLowerCase().includes(q);
+    return matchStatus && matchSearch;
+  });
+
+  if (!filtered.length) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="8" class="m10-empty">
+          <i class="bi bi-inbox"></i>
+          <div>Belum ada data absensi yang cocok dengan filter hari ini.</div>
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(function(r, idx) {
+    const statusRaw = String(r.status || 'Hadir');
+    const statusSlug = statusRaw.toLowerCase();
+    const validSlug = ['hadir', 'terlambat', 'izin', 'sakit', 'alpa'].includes(statusSlug)
+      ? statusSlug
+      : 'hadir';
+
+    return `
+      <tr>
+        <td><strong>${idx + 1}</strong></td>
+        <td>
+          <span class="m10-student-name">${escapeHtml(r.nama || 'Siswa')}</span>
+          ${r.nis ? `<span class="m10-student-sub">NIS: ${escapeHtml(r.nis)}</span>` : ''}
+        </td>
+        <td>${escapeHtml(r.kelas || '-')}</td>
+        <td>${escapeHtml(r.sesi || '-')}</td>
+        <td><strong>${escapeHtml(r.jam || '-')}</strong></td>
+        <td><span class="m10-status ${validSlug}">${escapeHtml(statusRaw)}</span></td>
+        <td><span class="m10-method-badge">${escapeHtml(r.metode || 'qr')}</span></td>
+        <td>${escapeHtml(r.keterangan || '-')}</td>
+      </tr>
     `;
   }).join('');
 }
