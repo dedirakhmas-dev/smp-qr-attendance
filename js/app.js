@@ -5747,11 +5747,73 @@ function m11SubmitFollowup(e) {
 
 const M12_STATE = {
   mode: 'kelas',
-  data: null
+  data: null,
+  loading: false
 };
 
 function m12GetToken() {
   return sessionStorage.getItem(AUTH_SESSION_KEY) || '';
+}
+
+function m12GetColumnCount(mode) {
+  if (mode === 'log') return 8;
+  return 9;
+}
+
+function m12RenderSkeleton(mode) {
+  const activeMode = mode || M12_STATE.mode || 'kelas';
+  const cols = m12GetColumnCount(activeMode);
+
+  document.querySelectorAll('.m12-summary .m12-card').forEach(function(card) {
+    card.classList.add('is-loading');
+  });
+
+  const thead = document.getElementById('m12Thead');
+  const tbody = document.getElementById('m12Tbody');
+  if (!thead || !tbody) return;
+
+  if (!thead.innerHTML.trim()) {
+    thead.innerHTML = activeMode === 'log'
+      ? '<tr><th>Tanggal</th><th>Jam</th><th>Siswa</th><th>Kelas</th><th>Sesi</th><th>Status</th><th>Metode</th><th>Keterangan</th></tr>'
+      : '<tr><th>Identitas</th><th>Info</th><th>Hadir</th><th>Terlambat</th><th>Izin</th><th>Sakit</th><th>Alpa</th><th>Total</th><th>% Kehadiran</th></tr>';
+  }
+
+  const widths = ['mid', 'short', 'short', 'short', 'short', 'short', 'short', 'short', 'mid'];
+  const rowsHtml = Array.from({ length: 6 }, function() {
+    const cells = Array.from({ length: cols }, function(_, cIdx) {
+      const w = widths[cIdx % widths.length];
+      return `<td><div class="m12-skel m12-skel-line ${w}"></div></td>`;
+    }).join('');
+    return `<tr>${cells}</tr>`;
+  }).join('');
+
+  tbody.innerHTML = rowsHtml;
+}
+
+function m12ClearSkeleton() {
+  document.querySelectorAll('.m12-summary .m12-card').forEach(function(card) {
+    card.classList.remove('is-loading');
+  });
+}
+
+function m12SetLoading(isLoading) {
+  M12_STATE.loading = Boolean(isLoading);
+
+  const ids = ['m12RefreshBtn', 'm12ApplyBtn', 'm12PrintBtn', 'm12Period', 'm12Class', 'm12Student', 'm12Status', 'm12Year', 'm12Semester', 'm12IncludeLate'];
+  ids.forEach(function(id) {
+    const el = document.getElementById(id);
+    if (el) el.disabled = M12_STATE.loading;
+  });
+
+  document.querySelectorAll('.m12-tab').forEach(function(btn) {
+    btn.disabled = M12_STATE.loading;
+  });
+
+  if (M12_STATE.loading) {
+    m12RenderSkeleton(M12_STATE.mode);
+  } else {
+    m12ClearSkeleton();
+  }
 }
 
 function renderAttendanceReportPage() {
@@ -5845,12 +5907,12 @@ function renderAttendanceReportPage() {
       </section>
 
       <div class="m12-summary">
-        <div class="m12-card"><span>Hadir</span><strong id="m12SumHadir">0</strong></div>
-        <div class="m12-card"><span>Terlambat</span><strong id="m12SumLate">0</strong></div>
-        <div class="m12-card"><span>Izin</span><strong id="m12SumIzin">0</strong></div>
-        <div class="m12-card"><span>Sakit</span><strong id="m12SumSakit">0</strong></div>
-        <div class="m12-card"><span>Alpa</span><strong id="m12SumAlpa">0</strong></div>
-        <div class="m12-card"><span>% Kehadiran</span><strong id="m12SumRate">0%</strong></div>
+        <div class="m12-card is-loading"><span>Hadir</span><strong id="m12SumHadir">0</strong><div class="m12-skel m12-skel-val"></div></div>
+        <div class="m12-card is-loading"><span>Terlambat</span><strong id="m12SumLate">0</strong><div class="m12-skel m12-skel-val"></div></div>
+        <div class="m12-card is-loading"><span>Izin</span><strong id="m12SumIzin">0</strong><div class="m12-skel m12-skel-val"></div></div>
+        <div class="m12-card is-loading"><span>Sakit</span><strong id="m12SumSakit">0</strong><div class="m12-skel m12-skel-val"></div></div>
+        <div class="m12-card is-loading"><span>Alpa</span><strong id="m12SumAlpa">0</strong><div class="m12-skel m12-skel-val"></div></div>
+        <div class="m12-card is-loading"><span>% Kehadiran</span><strong id="m12SumRate">0%</strong><div class="m12-skel m12-skel-val"></div></div>
       </div>
 
       <section class="m12-panel">
@@ -5863,9 +5925,7 @@ function renderAttendanceReportPage() {
         <div class="m12-table-wrap">
           <table class="m12-table">
             <thead id="m12Thead"></thead>
-            <tbody id="m12Tbody">
-              <tr><td style="text-align:center;padding:18px;">Memuat laporan...</td></tr>
-            </tbody>
+            <tbody id="m12Tbody"></tbody>
           </table>
         </div>
       </section>
@@ -5885,6 +5945,7 @@ function renderAttendanceReportPage() {
 
   document.querySelectorAll('.m12-tab').forEach(function(btn) {
     btn.addEventListener('click', function() {
+      if (M12_STATE.loading) return;
       document.querySelectorAll('.m12-tab').forEach(function(b) { b.classList.remove('active'); });
       btn.classList.add('active');
       M12_STATE.mode = btn.dataset.mode;
@@ -5892,6 +5953,7 @@ function renderAttendanceReportPage() {
     });
   });
 
+  m12RenderSkeleton(M12_STATE.mode);
   m12Load(false);
 }
 
@@ -5902,6 +5964,11 @@ function m12Alert(ok, msg) {
 }
 
 function m12Load(useCustomDates) {
+  if (M12_STATE.loading) return;
+
+  m12Alert(true, '');
+  document.getElementById('m12Alert').innerHTML = '';
+
   const period = document.getElementById('m12Period').value;
   const params = {
     period: period,
@@ -5915,10 +5982,14 @@ function m12Load(useCustomDates) {
     include_late: document.getElementById('m12IncludeLate').checked
   };
 
+  m12SetLoading(true);
+
   google.script.run
     .withSuccessHandler(function(res) {
+      m12SetLoading(false);
       if (!res || !res.success) {
         m12Alert(false, (res && res.message) || 'Gagal memuat laporan.');
+        m12RenderReport();
         return;
       }
       M12_STATE.data = res;
@@ -5926,7 +5997,9 @@ function m12Load(useCustomDates) {
       m12RenderReport();
     })
     .withFailureHandler(function(err) {
+      m12SetLoading(false);
       m12Alert(false, err && err.message ? err.message : 'Gagal menghubungi server.');
+      m12RenderReport();
     })
     .getAttendanceReportData(m12GetToken(), params);
 }
@@ -5963,7 +6036,16 @@ function m12SyncOptions(opts, meta) {
 
 function m12RenderReport() {
   const data = M12_STATE.data;
-  if (!data) return;
+  const thead = document.getElementById('m12Thead');
+  const tbody = document.getElementById('m12Tbody');
+
+  if (!data) {
+    if (thead && tbody) {
+      thead.innerHTML = '';
+      tbody.innerHTML = '<tr><td style="text-align:center;padding:16px;">Belum ada data laporan.</td></tr>';
+    }
+    return;
+  }
 
   const s = data.summary || {};
   document.getElementById('m12SumHadir').textContent = String(s.hadir || 0);
@@ -5976,9 +6058,6 @@ function m12RenderReport() {
   const meta = data.meta || {};
   document.getElementById('m12PrintMeta').textContent =
     `Periode: ${String(meta.period || '').toUpperCase()} | Rentang: ${meta.start_date || '-'} s/d ${meta.end_date || '-'} | Mode: ${M12_STATE.mode.toUpperCase()}`;
-
-  const thead = document.getElementById('m12Thead');
-  const tbody = document.getElementById('m12Tbody');
 
   if (M12_STATE.mode === 'kelas') {
     thead.innerHTML = '<tr><th>Kelas</th><th>Siswa</th><th>Hadir</th><th>Terlambat</th><th>Izin</th><th>Sakit</th><th>Alpa</th><th>Total</th><th>% Kehadiran</th></tr>';
