@@ -4907,7 +4907,7 @@ function renderManualAttendancePage() {
         <div class="m10-panel-heading">
           <div>
             <h3><i class="bi bi-list-check"></i> Daftar Absensi Hari Ini</h3>
-            <p>Menampilkan data kehadiran hari ini termasuk pencatatan manual.</p>
+            <p>Menampilkan data kehadiran hari ini termasuk pencatatan manual dan koreksi.</p>
           </div>
         </div>
 
@@ -4938,16 +4938,67 @@ function renderManualAttendancePage() {
                 <th>Status</th>
                 <th>Metode</th>
                 <th>Keterangan</th>
+                <th>Aksi</th>
               </tr>
             </thead>
             <tbody id="m10TableBody">
               <tr>
-                <td colspan="8" class="m10-empty">Memuat data absensi...</td>
+                <td colspan="9" class="m10-empty">Memuat data absensi...</td>
               </tr>
             </tbody>
           </table>
         </div>
       </section>
+
+      <div class="m10-modal" id="m10CorrectModal">
+        <div class="m10-modal-card">
+          <div class="m10-modal-header">
+            <div>
+              <h4>Koreksi Absensi</h4>
+              <p>Perubahan status dan keterangan akan dicatat beserta identitas operator.</p>
+            </div>
+            <button type="button" class="m10-modal-close" id="m10CloseCorrectBtn">
+              <i class="bi bi-x-lg"></i>
+            </button>
+          </div>
+
+          <div class="m10-summary-box" id="m10CorrectMeta"></div>
+
+          <form id="m10CorrectForm">
+            <input type="hidden" id="m10CorrectId">
+
+            <div class="m10-field" style="margin-bottom:12px;">
+              <label for="m10CorrectStatus">Status Kehadiran Baru</label>
+              <select id="m10CorrectStatus" class="m10-control" required>
+                <option value="Hadir">Hadir</option>
+                <option value="Terlambat">Terlambat</option>
+                <option value="Izin">Izin</option>
+                <option value="Sakit">Sakit</option>
+                <option value="Alpa">Alpa</option>
+              </select>
+            </div>
+
+            <div class="m10-field">
+              <label for="m10CorrectNote">Keterangan Koreksi</label>
+              <input
+                type="text"
+                id="m10CorrectNote"
+                class="m10-control"
+                maxlength="200"
+                placeholder="Alasan koreksi atau catatan tambahan..."
+              >
+            </div>
+
+            <div class="m10-form-actions">
+              <button type="button" class="m10-btn-secondary" id="m10CancelCorrectBtn">Batal</button>
+              <button type="submit" class="m10-btn-primary" id="m10SaveCorrectBtn">
+                <i class="bi bi-check-lg"></i>
+                Simpan Koreksi
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
     </div>
   `;
 
@@ -4986,7 +5037,158 @@ function renderManualAttendancePage() {
     m10RenderTable();
   });
 
+  const correctModal = document.getElementById('m10CorrectModal');
+  document.getElementById('m10CloseCorrectBtn').addEventListener('click', m10CloseCorrectModal);
+  document.getElementById('m10CancelCorrectBtn').addEventListener('click', m10CloseCorrectModal);
+  document.getElementById('m10CorrectForm').addEventListener('submit', m10HandleCorrectSubmit);
+  if (correctModal) {
+    correctModal.addEventListener('click', function(ev) {
+      if (ev.target === correctModal) m10CloseCorrectModal();
+    });
+  }
+
   m10LoadBootstrap();
+}
+
+function m10OpenCorrectModal(recordId) {
+  const rec = (M10_STATE.records || []).find(function(r) {
+    return String(r.id) === String(recordId);
+  });
+
+  if (!rec) {
+    m10ShowAlert(false, 'Data absensi tidak ditemukan untuk dikoreksi.');
+    return;
+  }
+
+  document.getElementById('m10CorrectId').value = rec.id || '';
+  document.getElementById('m10CorrectStatus').value = rec.status || 'Hadir';
+  document.getElementById('m10CorrectNote').value = rec.keterangan || '';
+
+  document.getElementById('m10CorrectMeta').innerHTML = `
+    <div><strong>Siswa:</strong> ${escapeHtml(rec.nama || '-')} (${escapeHtml(rec.kelas || '-')})</div>
+    <div><strong>Sesi &amp; Waktu:</strong> ${escapeHtml(rec.sesi || '-')} • ${escapeHtml(rec.jam || '-')}</div>
+    <div><strong>Status Saat Ini:</strong> ${escapeHtml(rec.status || '-')}</div>
+  `;
+
+  document.getElementById('m10CorrectModal').classList.add('show');
+}
+
+function m10CloseCorrectModal() {
+  const modal = document.getElementById('m10CorrectModal');
+  if (modal) modal.classList.remove('show');
+}
+
+function m10HandleCorrectSubmit(e) {
+  e.preventDefault();
+
+  const btn = document.getElementById('m10SaveCorrectBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Menyimpan...';
+  }
+
+  const payload = {
+    id: document.getElementById('m10CorrectId').value,
+    status: document.getElementById('m10CorrectStatus').value,
+    keterangan: document.getElementById('m10CorrectNote').value.trim()
+  };
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-check-lg"></i> Simpan Koreksi';
+      }
+
+      if (!res || !res.success) {
+        m10ShowAlert(false, res && res.message ? res.message : 'Gagal menyimpan koreksi absensi.');
+        return;
+      }
+
+      m10CloseCorrectModal();
+      m10ShowAlert(true, res.message || 'Koreksi absensi berhasil disimpan.');
+
+      if (res.record) {
+        const idx = M10_STATE.records.findIndex(function(r) {
+          return String(r.id) === String(res.record.id);
+        });
+        if (idx >= 0) {
+          M10_STATE.records[idx] = Object.assign({}, M10_STATE.records[idx], res.record);
+        }
+        m10RenderTable();
+      } else {
+        m10LoadBootstrap();
+      }
+    })
+    .withFailureHandler(function(err) {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-check-lg"></i> Simpan Koreksi';
+      }
+      m10ShowAlert(false, err && err.message ? err.message : 'Gagal menghubungi server.');
+    })
+    .correctManualAttendance(m10GetToken(), payload);
+}
+
+function m10RenderTable() {
+  const tbody = document.getElementById('m10TableBody');
+  if (!tbody) return;
+
+  const q = M10_STATE.search;
+  const stFilter = M10_STATE.filterStatus;
+
+  const filtered = M10_STATE.records.filter(function(r) {
+    const matchStatus = !stFilter || String(r.status) === stFilter;
+    const matchSearch = !q ||
+      String(r.nama || '').toLowerCase().includes(q) ||
+      String(r.nis || '').toLowerCase().includes(q) ||
+      String(r.kelas || '').toLowerCase().includes(q) ||
+      String(r.sesi || '').toLowerCase().includes(q);
+    return matchStatus && matchSearch;
+  });
+
+  if (!filtered.length) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="9" class="m10-empty">
+          <i class="bi bi-inbox"></i>
+          <div>Belum ada data absensi yang cocok dengan filter hari ini.</div>
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(function(r, idx) {
+    const statusRaw = String(r.status || 'Hadir');
+    const statusSlug = statusRaw.toLowerCase();
+    const validSlug = ['hadir', 'terlambat', 'izin', 'sakit', 'alpa'].includes(statusSlug)
+      ? statusSlug
+      : 'hadir';
+
+    const actionHtml = r.id
+      ? `<button type="button" class="m10-action-btn" onclick="m10OpenCorrectModal('${escapeHtml(r.id)}')">
+           <i class="bi bi-pencil-square"></i> Koreksi
+         </button>`
+      : '-';
+
+    return `
+      <tr>
+        <td><strong>${idx + 1}</strong></td>
+        <td>
+          <span class="m10-student-name">${escapeHtml(r.nama || 'Siswa')}</span>
+          ${r.nis ? `<span class="m10-student-sub">NIS: ${escapeHtml(r.nis)}</span>` : ''}
+        </td>
+        <td>${escapeHtml(r.kelas || '-')}</td>
+        <td>${escapeHtml(r.sesi || '-')}</td>
+        <td><strong>${escapeHtml(r.jam || '-')}</strong></td>
+        <td><span class="m10-status ${validSlug}">${escapeHtml(statusRaw)}</span></td>
+        <td><span class="m10-method-badge">${escapeHtml(r.metode || 'qr')}</span></td>
+        <td>${escapeHtml(r.keterangan || '-')}</td>
+        <td>${actionHtml}</td>
+      </tr>
+    `;
+  }).join('');
 }
 
 function m10UpdateSelectedStudentBadge() {
@@ -5217,58 +5419,4 @@ function m10HandleSubmit(e) {
       m10ShowAlert(false, err && err.message ? err.message : 'Gagal menghubungi server.');
     })
     .recordManualAttendance(m10GetToken(), payload);
-}
-
-function m10RenderTable() {
-  const tbody = document.getElementById('m10TableBody');
-  if (!tbody) return;
-
-  const q = M10_STATE.search;
-  const stFilter = M10_STATE.filterStatus;
-
-  const filtered = M10_STATE.records.filter(function(r) {
-    const matchStatus = !stFilter || String(r.status) === stFilter;
-    const matchSearch = !q ||
-      String(r.nama || '').toLowerCase().includes(q) ||
-      String(r.nis || '').toLowerCase().includes(q) ||
-      String(r.kelas || '').toLowerCase().includes(q) ||
-      String(r.sesi || '').toLowerCase().includes(q);
-    return matchStatus && matchSearch;
-  });
-
-  if (!filtered.length) {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="8" class="m10-empty">
-          <i class="bi bi-inbox"></i>
-          <div>Belum ada data absensi yang cocok dengan filter hari ini.</div>
-        </td>
-      </tr>
-    `;
-    return;
-  }
-
-  tbody.innerHTML = filtered.map(function(r, idx) {
-    const statusRaw = String(r.status || 'Hadir');
-    const statusSlug = statusRaw.toLowerCase();
-    const validSlug = ['hadir', 'terlambat', 'izin', 'sakit', 'alpa'].includes(statusSlug)
-      ? statusSlug
-      : 'hadir';
-
-    return `
-      <tr>
-        <td><strong>${idx + 1}</strong></td>
-        <td>
-          <span class="m10-student-name">${escapeHtml(r.nama || 'Siswa')}</span>
-          ${r.nis ? `<span class="m10-student-sub">NIS: ${escapeHtml(r.nis)}</span>` : ''}
-        </td>
-        <td>${escapeHtml(r.kelas || '-')}</td>
-        <td>${escapeHtml(r.sesi || '-')}</td>
-        <td><strong>${escapeHtml(r.jam || '-')}</strong></td>
-        <td><span class="m10-status ${validSlug}">${escapeHtml(statusRaw)}</span></td>
-        <td><span class="m10-method-badge">${escapeHtml(r.metode || 'qr')}</span></td>
-        <td>${escapeHtml(r.keterangan || '-')}</td>
-      </tr>
-    `;
-  }).join('');
 }
