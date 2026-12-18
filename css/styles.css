@@ -2881,3 +2881,39 @@ body {
   display: grid;
   gap: 4px;
 }
+
+/* =========================================
+   M11 - MONITORING SISWA (BK)
+========================================= */
+.m11-page{display:flex;flex-direction:column;gap:18px}
+.m11-heading{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+.m11-heading h2{margin:4px 0;color:var(--primary);font-size:23px;font-weight:800}
+.m11-heading p{margin:0;color:var(--muted);font-size:12px}
+.m11-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.m11-card{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px}
+.m11-card span{display:block;color:var(--muted);font-size:12px}
+.m11-card strong{display:block;color:var(--primary);font-size:24px;font-weight:800;margin-top:6px}
+.m11-panel{background:#fff;border:1px solid var(--border);border-radius:16px;padding:18px}
+.m11-toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.m11-input,.m11-select{min-height:42px;border:1px solid #dbe3ef;border-radius:10px;padding:8px 12px;font-size:12px;background:#fff;color:var(--text)}
+.m11-search{flex:1;min-width:210px}
+.m11-form-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.m11-field{display:flex;flex-direction:column;gap:5px}
+.m11-field label{font-size:11px;font-weight:700;color:#334155}
+.m11-table-wrap{overflow-x:auto;border:1px solid #edf1f6;border-radius:12px}
+.m11-table{width:100%;border-collapse:collapse;min-width:780px}
+.m11-table th{background:#f8fafc;color:var(--muted);font-size:10px;text-transform:uppercase;padding:12px;text-align:left;border-bottom:1px solid #e8edf4}
+.m11-table td{padding:12px;border-bottom:1px solid #edf1f6;font-size:12px;vertical-align:middle}
+.m11-badge{display:inline-flex;padding:4px 9px;border-radius:999px;font-size:10px;font-weight:800}
+.m11-badge.kritis{background:#fee2e2;color:#991b1b}
+.m11-badge.waspada{background:#fef3c7;color:#92400e}
+.m11-badge.normal{background:#dcfce7;color:#166534}
+.m11-btn{min-height:38px;border:0;border-radius:9px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.m11-btn-primary{background:var(--primary);color:#fff}
+.m11-btn-light{background:#edf2f8;color:var(--primary)}
+.m11-modal{display:none;position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.55);padding:16px;align-items:center;justify-content:center}
+.m11-modal.show{display:flex}
+.m11-modal-card{width:min(100%,560px);max-height:90vh;overflow-y:auto;background:#fff;border-radius:16px;padding:20px}
+.m11-log-item{padding:10px;border:1px solid #e8edf4;border-radius:10px;margin-bottom:8px;font-size:12px}
+@media(max-width:900px){.m11-summary,.m11-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.m11-summary,.m11-form-grid{grid-template-columns:1fr}}
