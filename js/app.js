@@ -1071,6 +1071,10 @@ function navigatePage(page) {
     return;
   }
 
+  if (page === 'laporan') {
+    renderAttendanceReportPage();
+    return;
+  }
 
   const title = menu.label;
   setPageTitle(title);
@@ -5735,4 +5739,268 @@ function m11SubmitFollowup(e) {
       m11Alert(false, err && err.message ? err.message : 'Kesalahan server.');
     })
     .saveStudentFollowupNote(m11GetToken(), payload);
+}
+
+/* =========================================
+   M12 - LAPORAN ABSENSI
+========================================= */
+
+const M12_STATE = {
+  mode: 'kelas',
+  data: null
+};
+
+function m12GetToken() {
+  return sessionStorage.getItem(AUTH_SESSION_KEY) || '';
+}
+
+function renderAttendanceReportPage() {
+  const content = document.getElementById('pageContent');
+  if (!content) return;
+  setPageTitle('Laporan Absensi');
+
+  content.innerHTML = `
+    <div class="m12-page">
+      <div class="m12-print-header" id="m12PrintHeader">
+        <h3 style="margin:0 0 4px;">LAPORAN REKAPITULASI ABSENSI SISWA</h3>
+        <div id="m12PrintMeta" style="font-size:11px;color:#334155;"></div>
+      </div>
+
+      <div class="m12-heading m12-no-print">
+        <div>
+          <span class="m9-eyebrow">M12 • LAPORAN ABSENSI</span>
+          <h2>Laporan Absensi</h2>
+          <p>Rekap harian, mingguan, bulanan, semester, tahun pelajaran, per kelas, per siswa, dan cetak A4.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="m12-btn m12-btn-light" id="m12RefreshBtn">
+            <i class="bi bi-arrow-clockwise"></i> Muat Ulang
+          </button>
+          <button type="button" class="m12-btn m12-btn-primary" id="m12PrintBtn">
+            <i class="bi bi-printer"></i> Cetak A4
+          </button>
+        </div>
+      </div>
+
+      <section class="m12-panel m12-no-print">
+        <div class="m12-filters">
+          <div class="m12-field">
+            <label for="m12Period">Periode Laporan</label>
+            <select id="m12Period" class="m12-select">
+              <option value="harian">Harian</option>
+              <option value="mingguan">Mingguan</option>
+              <option value="bulanan" selected>Bulanan</option>
+              <option value="semester">Per Semester</option>
+              <option value="tahun">Per Tahun Pelajaran</option>
+              <option value="custom">Rentang Tanggal Custom</option>
+            </select>
+          </div>
+          <div class="m12-field">
+            <label for="m12StartDate">Dari Tanggal</label>
+            <input type="date" id="m12StartDate" class="m12-input">
+          </div>
+          <div class="m12-field">
+            <label for="m12EndDate">Sampai Tanggal</label>
+            <input type="date" id="m12EndDate" class="m12-input">
+          </div>
+          <div class="m12-field">
+            <label for="m12Class">Kelas</label>
+            <select id="m12Class" class="m12-select"><option value="">Semua Kelas</option></select>
+          </div>
+          <div class="m12-field">
+            <label for="m12Student">Siswa</label>
+            <select id="m12Student" class="m12-select"><option value="">Semua Siswa</option></select>
+          </div>
+          <div class="m12-field">
+            <label for="m12Status">Status</label>
+            <select id="m12Status" class="m12-select">
+              <option value="">Semua Status</option>
+              <option value="Hadir">Hadir</option>
+              <option value="Terlambat">Terlambat</option>
+              <option value="Izin">Izin</option>
+              <option value="Sakit">Sakit</option>
+              <option value="Alpa">Alpa</option>
+            </select>
+          </div>
+          <div class="m12-field">
+            <label for="m12Year">Tahun Pelajaran</label>
+            <select id="m12Year" class="m12-select"><option value="">Aktif</option></select>
+          </div>
+          <div class="m12-field">
+            <label for="m12Semester">Semester</label>
+            <select id="m12Semester" class="m12-select"><option value="">Aktif</option></select>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap;">
+          <label style="font-size:12px;display:inline-flex;align-items:center;gap:6px;">
+            <input type="checkbox" id="m12IncludeLate" checked>
+            Hitung Terlambat dalam Persentase Kehadiran
+          </label>
+          <button type="button" class="m12-btn m12-btn-primary" id="m12ApplyBtn">
+            <i class="bi bi-funnel"></i> Terapkan Filter
+          </button>
+        </div>
+        <div id="m12Alert" style="margin-top:10px;"></div>
+      </section>
+
+      <div class="m12-summary">
+        <div class="m12-card"><span>Hadir</span><strong id="m12SumHadir">0</strong></div>
+        <div class="m12-card"><span>Terlambat</span><strong id="m12SumLate">0</strong></div>
+        <div class="m12-card"><span>Izin</span><strong id="m12SumIzin">0</strong></div>
+        <div class="m12-card"><span>Sakit</span><strong id="m12SumSakit">0</strong></div>
+        <div class="m12-card"><span>Alpa</span><strong id="m12SumAlpa">0</strong></div>
+        <div class="m12-card"><span>% Kehadiran</span><strong id="m12SumRate">0%</strong></div>
+      </div>
+
+      <section class="m12-panel">
+        <div class="m12-tabs">
+          <button type="button" class="m12-tab active" data-mode="kelas">Per Kelas</button>
+          <button type="button" class="m12-tab" data-mode="siswa">Per Siswa</button>
+          <button type="button" class="m12-tab" data-mode="log">Rincian Log</button>
+        </div>
+
+        <div class="m12-table-wrap">
+          <table class="m12-table">
+            <thead id="m12Thead"></thead>
+            <tbody id="m12Tbody">
+              <tr><td style="text-align:center;padding:18px;">Memuat laporan...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  `;
+
+  document.getElementById('m12RefreshBtn').addEventListener('click', function() { m12Load(false); });
+  document.getElementById('m12ApplyBtn').addEventListener('click', function() { m12Load(true); });
+  document.getElementById('m12PrintBtn').addEventListener('click', function() { window.print(); });
+  document.getElementById('m12Period').addEventListener('change', function() {
+    if (this.value !== 'custom') {
+      document.getElementById('m12StartDate').value = '';
+      document.getElementById('m12EndDate').value = '';
+      m12Load(true);
+    }
+  });
+
+  document.querySelectorAll('.m12-tab').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      document.querySelectorAll('.m12-tab').forEach(function(b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      M12_STATE.mode = btn.dataset.mode;
+      m12RenderReport();
+    });
+  });
+
+  m12Load(false);
+}
+
+function m12Alert(ok, msg) {
+  const el = document.getElementById('m12Alert');
+  if (!el) return;
+  el.innerHTML = `<div class="m10-alert ${ok ? 'success' : 'error'}">${escapeHtml(msg)}</div>`;
+}
+
+function m12Load(useCustomDates) {
+  const period = document.getElementById('m12Period').value;
+  const params = {
+    period: period,
+    start_date: useCustomDates || period === 'custom' ? document.getElementById('m12StartDate').value : '',
+    end_date: useCustomDates || period === 'custom' ? document.getElementById('m12EndDate').value : '',
+    kelas_id: document.getElementById('m12Class').value,
+    siswa_id: document.getElementById('m12Student').value,
+    status: document.getElementById('m12Status').value,
+    tahun_pelajaran_id: document.getElementById('m12Year').value,
+    semester_id: document.getElementById('m12Semester').value,
+    include_late: document.getElementById('m12IncludeLate').checked
+  };
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      if (!res || !res.success) {
+        m12Alert(false, (res && res.message) || 'Gagal memuat laporan.');
+        return;
+      }
+      M12_STATE.data = res;
+      m12SyncOptions(res.options, res.meta);
+      m12RenderReport();
+    })
+    .withFailureHandler(function(err) {
+      m12Alert(false, err && err.message ? err.message : 'Gagal menghubungi server.');
+    })
+    .getAttendanceReportData(m12GetToken(), params);
+}
+
+function m12SyncOptions(opts, meta) {
+  if (!opts) return;
+  const fill = function(id, items, valKey, labelKey, placeholder) {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = `<option value="">${placeholder}</option>` + (items || []).map(function(it) {
+      const label = it.nis ? `${it[labelKey]} (${it.nis})` : it[labelKey];
+      return `<option value="${escapeHtml(it[valKey])}">${escapeHtml(label)}</option>`;
+    }).join('');
+    if (prev) sel.value = prev;
+  };
+
+  fill('m12Class', opts.classes, 'id', 'nama_kelas', 'Semua Kelas');
+  fill('m12Student', opts.students, 'id', 'nama', 'Semua Siswa');
+  fill('m12Year', opts.years, 'id', 'nama', 'Aktif');
+  fill('m12Semester', opts.semesters, 'id', 'nama', 'Aktif');
+
+  if (meta) {
+    document.getElementById('m12StartDate').value = meta.start_date || '';
+    document.getElementById('m12EndDate').value = meta.end_date || '';
+    if (meta.tahun_pelajaran_id && !document.getElementById('m12Year').value) {
+      document.getElementById('m12Year').value = meta.tahun_pelajaran_id;
+    }
+    if (meta.semester_id && !document.getElementById('m12Semester').value) {
+      document.getElementById('m12Semester').value = meta.semester_id;
+    }
+  }
+}
+
+function m12RenderReport() {
+  const data = M12_STATE.data;
+  if (!data) return;
+
+  const s = data.summary || {};
+  document.getElementById('m12SumHadir').textContent = String(s.hadir || 0);
+  document.getElementById('m12SumLate').textContent = String(s.terlambat || 0);
+  document.getElementById('m12SumIzin').textContent = String(s.izin || 0);
+  document.getElementById('m12SumSakit').textContent = String(s.sakit || 0);
+  document.getElementById('m12SumAlpa').textContent = String(s.alpa || 0);
+  document.getElementById('m12SumRate').textContent = String(s.persentase || 0) + '%';
+
+  const meta = data.meta || {};
+  document.getElementById('m12PrintMeta').textContent =
+    `Periode: ${String(meta.period || '').toUpperCase()} | Rentang: ${meta.start_date || '-'} s/d ${meta.end_date || '-'} | Mode: ${M12_STATE.mode.toUpperCase()}`;
+
+  const thead = document.getElementById('m12Thead');
+  const tbody = document.getElementById('m12Tbody');
+
+  if (M12_STATE.mode === 'kelas') {
+    thead.innerHTML = '<tr><th>Kelas</th><th>Siswa</th><th>Hadir</th><th>Terlambat</th><th>Izin</th><th>Sakit</th><th>Alpa</th><th>Total</th><th>% Kehadiran</th></tr>';
+    const rows = data.by_class || [];
+    tbody.innerHTML = rows.length ? rows.map(function(r) {
+      return `<tr><td><strong>${escapeHtml(r.kelas)}</strong></td><td>${r.jumlah_siswa}</td><td>${r.hadir}</td><td>${r.terlambat}</td><td>${r.izin}</td><td>${r.sakit}</td><td><strong>${r.alpa}</strong></td><td>${r.total}</td><td><strong>${r.persentase}%</strong></td></tr>`;
+    }).join('') : '<tr><td colspan="9" style="text-align:center;padding:16px;">Tidak ada data.</td></tr>';
+    return;
+  }
+
+  if (M12_STATE.mode === 'siswa') {
+    thead.innerHTML = '<tr><th>Siswa</th><th>Kelas</th><th>Hadir</th><th>Terlambat</th><th>Izin</th><th>Sakit</th><th>Alpa</th><th>Total</th><th>% Kehadiran</th></tr>';
+    const rows = data.by_student || [];
+    tbody.innerHTML = rows.length ? rows.map(function(r) {
+      return `<tr><td><strong>${escapeHtml(r.nama)}</strong><div style="font-size:11px;color:#64748b;">NIS: ${escapeHtml(r.nis || '-')}</div></td><td>${escapeHtml(r.kelas)}</td><td>${r.hadir}</td><td>${r.terlambat}</td><td>${r.izin}</td><td>${r.sakit}</td><td><strong>${r.alpa}</strong></td><td>${r.total}</td><td><strong>${r.persentase}%</strong></td></tr>`;
+    }).join('') : '<tr><td colspan="9" style="text-align:center;padding:16px;">Tidak ada data.</td></tr>';
+    return;
+  }
+
+  thead.innerHTML = '<tr><th>Tanggal</th><th>Jam</th><th>Siswa</th><th>Kelas</th><th>Sesi</th><th>Status</th><th>Metode</th><th>Keterangan</th></tr>';
+  const logs = data.logs || [];
+  tbody.innerHTML = logs.length ? logs.map(function(l) {
+    return `<tr><td>${escapeHtml(l.tanggal)}</td><td>${escapeHtml(l.jam)}</td><td><strong>${escapeHtml(l.nama)}</strong></td><td>${escapeHtml(l.kelas)}</td><td>${escapeHtml(l.sesi)}</td><td><strong>${escapeHtml(l.status)}</strong></td><td>${escapeHtml(l.metode)}</td><td>${escapeHtml(l.keterangan || '-')}</td></tr>`;
+  }).join('') : '<tr><td colspan="8" style="text-align:center;padding:16px;">Tidak ada log pada rentang ini.</td></tr>';
 }
