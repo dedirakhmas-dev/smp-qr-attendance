@@ -6247,7 +6247,6 @@ function renderRecentAttendancePage() {
     });
   });
 
-  m13SetLoading(true);
   m13Load(false);
   m13ResetPolling();
 }
