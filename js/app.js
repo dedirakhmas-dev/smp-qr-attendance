@@ -1066,6 +1066,12 @@ function navigatePage(page) {
     return; 
   }
 
+  if (page === 'monitoring') {
+    renderMonitoringPage();
+    return;
+  }
+
+
   const title = menu.label;
   setPageTitle(title);
 
@@ -5419,4 +5425,314 @@ function m10HandleSubmit(e) {
       m10ShowAlert(false, err && err.message ? err.message : 'Gagal menghubungi server.');
     })
     .recordManualAttendance(m10GetToken(), payload);
+}
+
+/* =========================================
+   M11 - MONITORING SISWA (BK)
+========================================= */
+
+const M11_STATE = {
+  days: 30,
+  classId: '',
+  risk: '',
+  search: '',
+  classes: [],
+  schedules: [],
+  students: [],
+  summary: {},
+  selectedStudentId: ''
+};
+
+function m11GetToken() {
+  return sessionStorage.getItem(AUTH_SESSION_KEY) || '';
+}
+
+function renderMonitoringPage() {
+  const content = document.getElementById('pageContent');
+  if (!content) return;
+  setPageTitle('Monitoring Siswa');
+
+  const role = String((M4_CURRENT_USER && M4_CURRENT_USER.role) || '').toLowerCase();
+  if (!['bk', 'admin'].includes(role)) {
+    content.innerHTML = `<div class="m9-empty"><i class="bi bi-shield-lock"></i><h3>Akses Ditolak</h3><p>Menu Monitoring Siswa khusus BK dan Admin.</p></div>`;
+    return;
+  }
+
+  content.innerHTML = `
+    <div class="m11-page">
+      <div class="m11-heading">
+        <div>
+          <span class="m9-eyebrow">M11 • MONITORING BK</span>
+          <h2>Monitoring Siswa</h2>
+          <p>Deteksi dini kehadiran, input status tidak hadir (Sakit, Izin, Alpa), dan tindak lanjut konseling.</p>
+        </div>
+        <button type="button" class="m11-btn m11-btn-light" id="m11RefreshBtn">
+          <i class="bi bi-arrow-clockwise"></i> Muat Ulang
+        </button>
+      </div>
+
+      <div class="m11-summary">
+        <div class="m11-card"><span>Perlu Perhatian</span><strong id="m11NeedAttention">0</strong></div>
+        <div class="m11-card"><span>Total Alpa</span><strong id="m11TotalAlpa">0</strong></div>
+        <div class="m11-card"><span>Total Terlambat</span><strong id="m11TotalLate">0</strong></div>
+        <div class="m11-card"><span>Sudah Ditindaklanjuti</span><strong id="m11Handled">0</strong></div>
+      </div>
+
+      <section class="m11-panel">
+        <h3 style="margin:0 0 4px;font-size:15px;">Input Status Tidak Hadir (Sakit / Izin / Alpa)</h3>
+        <p style="margin:0 0 12px;font-size:12px;color:#64748b;">Dicatat ke sheet Absensi (metode bk_monitoring) dan LOG_AKTIVITAS.</p>
+        <div id="m11Alert"></div>
+        <form id="m11AbsenceForm">
+          <div class="m11-form-grid">
+            <div class="m11-field">
+              <label for="m11AbsenceDate">Tanggal</label>
+              <input type="date" id="m11AbsenceDate" class="m11-input" required>
+            </div>
+            <div class="m11-field">
+              <label for="m11AbsenceSchedule">Sesi Absensi</label>
+              <select id="m11AbsenceSchedule" class="m11-select" required></select>
+            </div>
+            <div class="m11-field">
+              <label for="m11AbsenceStudent">Siswa</label>
+              <select id="m11AbsenceStudent" class="m11-select" required></select>
+            </div>
+            <div class="m11-field">
+              <label for="m11AbsenceStatus">Status</label>
+              <select id="m11AbsenceStatus" class="m11-select" required>
+                <option value="Sakit">Sakit</option>
+                <option value="Izin">Izin</option>
+                <option value="Alpa">Alpa</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;">
+            <input type="text" id="m11AbsenceNote" class="m11-input" style="flex:1;min-width:220px;" placeholder="Keterangan (surat dokter, izin wali murid, dll.)">
+            <button type="submit" class="m11-btn m11-btn-primary" id="m11AbsenceSubmit">
+              <i class="bi bi-check2-circle"></i> Simpan Status
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section class="m11-panel">
+        <div class="m11-toolbar">
+          <input type="search" id="m11Search" class="m11-input m11-search" placeholder="Cari nama atau NIS siswa...">
+          <select id="m11ClassFilter" class="m11-select"><option value="">Semua Kelas</option></select>
+          <select id="m11RiskFilter" class="m11-select">
+            <option value="">Semua Risiko</option>
+            <option value="kritis">Kritis</option>
+            <option value="waspada">Waspada</option>
+            <option value="normal">Normal</option>
+          </select>
+          <select id="m11DaysFilter" class="m11-select">
+            <option value="7">7 Hari</option>
+            <option value="30" selected>30 Hari</option>
+            <option value="90">90 Hari</option>
+          </select>
+        </div>
+
+        <div class="m11-table-wrap">
+          <table class="m11-table">
+            <thead>
+              <tr>
+                <th>Siswa</th>
+                <th>Kelas</th>
+                <th>H / T / I / S / A</th>
+                <th>Streak Alpa</th>
+                <th>Risiko</th>
+                <th>Tindak Lanjut</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="m11TableBody">
+              <tr><td colspan="7" style="text-align:center;padding:18px;">Memuat data...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="m11-modal" id="m11Modal">
+        <div class="m11-modal-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h4 id="m11ModalTitle" style="margin:0;">Detail &amp; Tindak Lanjut BK</h4>
+            <button type="button" class="m11-btn m11-btn-light" id="m11CloseModal">&times;</button>
+          </div>
+          <div id="m11ModalLogs" style="max-height:200px;overflow-y:auto;margin-bottom:14px;"></div>
+          <form id="m11FollowupForm" style="display:grid;gap:10px;">
+            <select id="m11FollowupStatus" class="m11-select" required>
+              <option value="Belum Ditangani">Belum Ditangani</option>
+              <option value="Dipanggil Wali Murid">Dipanggil Wali Murid</option>
+              <option value="Home Visit">Home Visit</option>
+              <option value="Dalam Pembinaan">Dalam Pembinaan</option>
+              <option value="Selesai">Selesai</option>
+            </select>
+            <input type="text" id="m11FollowupType" class="m11-input" placeholder="Jenis penanganan (mis. Panggilan Orang Tua, Konseling)" required>
+            <textarea id="m11FollowupNote" class="m11-input" rows="3" placeholder="Ringkasan hasil tindak lanjut BK..." required></textarea>
+            <button type="submit" class="m11-btn m11-btn-primary">Simpan Catatan BK</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('m11RefreshBtn').addEventListener('click', m11Load);
+  document.getElementById('m11AbsenceForm').addEventListener('submit', m11SubmitAbsence);
+  document.getElementById('m11Search').addEventListener('input', function() { M11_STATE.search = this.value.trim().toLowerCase(); m11RenderTable(); });
+  document.getElementById('m11ClassFilter').addEventListener('change', function() { M11_STATE.classId = this.value; m11RenderTable(); });
+  document.getElementById('m11RiskFilter').addEventListener('change', function() { M11_STATE.risk = this.value; m11RenderTable(); });
+  document.getElementById('m11DaysFilter').addEventListener('change', function() { M11_STATE.days = Number(this.value || 30); m11Load(); });
+  document.getElementById('m11CloseModal').addEventListener('click', function() { document.getElementById('m11Modal').classList.remove('show'); });
+  document.getElementById('m11FollowupForm').addEventListener('submit', m11SubmitFollowup);
+
+  m11Load();
+}
+
+function m11Alert(ok, msg) {
+  const el = document.getElementById('m11Alert');
+  if (!el) return;
+  el.innerHTML = `<div class="m10-alert ${ok ? 'success' : 'error'}">${escapeHtml(msg)}</div>`;
+}
+
+function m11Load() {
+  google.script.run
+    .withSuccessHandler(function(res) {
+      if (!res || !res.success) {
+        m11Alert(false, res && res.message ? res.message : 'Gagal memuat data monitoring.');
+        return;
+      }
+      M11_STATE.classes = res.classes || [];
+      M11_STATE.schedules = res.schedules || [];
+      M11_STATE.students = res.students || [];
+      M11_STATE.summary = res.summary || {};
+
+      const dateInput = document.getElementById('m11AbsenceDate');
+      if (dateInput && !dateInput.value) dateInput.value = res.today || '';
+
+      document.getElementById('m11NeedAttention').textContent = String(M11_STATE.summary.needAttention || 0);
+      document.getElementById('m11TotalAlpa').textContent = String(M11_STATE.summary.totalAlpa || 0);
+      document.getElementById('m11TotalLate').textContent = String(M11_STATE.summary.totalTerlambat || 0);
+      document.getElementById('m11Handled').textContent = String(M11_STATE.summary.handledCount || 0);
+
+      document.getElementById('m11ClassFilter').innerHTML =
+        '<option value="">Semua Kelas</option>' +
+        M11_STATE.classes.map(function(c) { return `<option value="${escapeHtml(c.id)}">${escapeHtml(c.nama_kelas)}</option>`; }).join('');
+
+      document.getElementById('m11AbsenceSchedule').innerHTML =
+        '<option value="">-- Pilih Sesi --</option>' +
+        M11_STATE.schedules.map(function(sc) { return `<option value="${escapeHtml(sc.id)}">${escapeHtml(sc.nama_pengaturan)}</option>`; }).join('');
+
+      document.getElementById('m11AbsenceStudent').innerHTML =
+        '<option value="">-- Pilih Siswa --</option>' +
+        M11_STATE.students.map(function(s) { return `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nama + ' (' + s.kelas + ')')}</option>`; }).join('');
+
+      m11RenderTable();
+    })
+    .withFailureHandler(function(err) {
+      m11Alert(false, err && err.message ? err.message : 'Gagal menghubungi server.');
+    })
+    .getStudentMonitoringData(m11GetToken(), { days: M11_STATE.days });
+}
+
+function m11SubmitAbsence(e) {
+  e.preventDefault();
+  const btn = document.getElementById('m11AbsenceSubmit');
+  btn.disabled = true;
+
+  const payload = {
+    tanggal: document.getElementById('m11AbsenceDate').value,
+    pengaturan_absensi_id: document.getElementById('m11AbsenceSchedule').value,
+    siswa_id: document.getElementById('m11AbsenceStudent').value,
+    status: document.getElementById('m11AbsenceStatus').value,
+    keterangan: document.getElementById('m11AbsenceNote').value.trim()
+  };
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      btn.disabled = false;
+      m11Alert(!!(res && res.success), (res && res.message) || 'Selesai.');
+      if (res && res.success) {
+        document.getElementById('m11AbsenceNote').value = '';
+        m11Load();
+      }
+    })
+    .withFailureHandler(function(err) {
+      btn.disabled = false;
+      m11Alert(false, err && err.message ? err.message : 'Kesalahan server.');
+    })
+    .recordStudentAbsenceStatus(m11GetToken(), payload);
+}
+
+function m11RenderTable() {
+  const tbody = document.getElementById('m11TableBody');
+  if (!tbody) return;
+
+  const rows = M11_STATE.students.filter(function(s) {
+    if (M11_STATE.classId && String(s.kelas_id) !== String(M11_STATE.classId)) return false;
+    if (M11_STATE.risk && s.riskLevel !== M11_STATE.risk) return false;
+    if (M11_STATE.search) {
+      const hay = (s.nama + ' ' + s.nis + ' ' + s.kelas).toLowerCase();
+      if (!hay.includes(M11_STATE.search)) return false;
+    }
+    return true;
+  });
+
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:18px;">Tidak ada siswa yang cocok.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = rows.map(function(s) {
+    return `
+      <tr>
+        <td><strong>${escapeHtml(s.nama)}</strong><div style="font-size:11px;color:#64748b;">NIS: ${escapeHtml(s.nis || '-')}</div></td>
+        <td>${escapeHtml(s.kelas)}</td>
+        <td>${s.hadir} / ${s.terlambat} / ${s.izin} / ${s.sakit} / <strong>${s.alpa}</strong></td>
+        <td>${s.streakAlpa} hari</td>
+        <td><span class="m11-badge ${escapeHtml(s.riskLevel)}">${escapeHtml(s.riskLevel.toUpperCase())}</span></td>
+        <td>${escapeHtml(s.followupStatus || 'Belum Ditangani')}</td>
+        <td><button type="button" class="m11-btn m11-btn-light" onclick="m11OpenDetail('${escapeHtml(s.id)}')">Detail &amp; Catatan</button></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function m11OpenDetail(studentId) {
+  const st = M11_STATE.students.find(function(s) { return String(s.id) === String(studentId); });
+  if (!st) return;
+
+  M11_STATE.selectedStudentId = st.id;
+  document.getElementById('m11ModalTitle').textContent = st.nama + ' (' + st.kelas + ')';
+  document.getElementById('m11FollowupStatus').value = st.followupStatus || 'Belum Ditangani';
+
+  const logsHtml = (st.logs || []).map(function(l) {
+    return `<div class="m11-log-item"><strong>${escapeHtml(l.tanggal)}</strong> • ${escapeHtml(l.jam)} • <strong>${escapeHtml(l.status)}</strong> (${escapeHtml(l.metode)})<br><span style="color:#64748b;">${escapeHtml(l.sesi)} ${l.keterangan ? '— ' + escapeHtml(l.keterangan) : ''}</span></div>`;
+  }).join('');
+
+  document.getElementById('m11ModalLogs').innerHTML = logsHtml || '<div style="font-size:12px;color:#64748b;">Belum ada riwayat pada rentang ini.</div>';
+  document.getElementById('m11Modal').classList.add('show');
+}
+
+function m11SubmitFollowup(e) {
+  e.preventDefault();
+  const payload = {
+    siswa_id: M11_STATE.selectedStudentId,
+    status_tindak_lanjut: document.getElementById('m11FollowupStatus').value,
+    jenis_penanganan: document.getElementById('m11FollowupType').value.trim(),
+    ringkasan: document.getElementById('m11FollowupNote').value.trim()
+  };
+
+  google.script.run
+    .withSuccessHandler(function(res) {
+      m11Alert(!!(res && res.success), (res && res.message) || 'Selesai.');
+      if (res && res.success) {
+        document.getElementById('m11Modal').classList.remove('show');
+        document.getElementById('m11FollowupType').value = '';
+        document.getElementById('m11FollowupNote').value = '';
+        m11Load();
+      }
+    })
+    .withFailureHandler(function(err) {
+      m11Alert(false, err && err.message ? err.message : 'Kesalahan server.');
+    })
+    .saveStudentFollowupNote(m11GetToken(), payload);
 }
