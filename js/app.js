@@ -3964,45 +3964,42 @@ function m9DrainQueue_() {
    RESULT DISPLAY
 ========================================= */
 
-function m9ShowResult(success, message, attendance) {
+function m9ShowResult(isSuccess, message, attendance) {
   const target = document.getElementById('m9Result');
   if (!target) return;
 
-  M9_STATE.lastResult = attendance || null;
-
-  const colorClass = success ? 'success' : 'error';
-  const icon = success ? 'bi-check-circle-fill' : 'bi-exclamation-circle-fill';
-
   if (!attendance) {
+    target.className = 'm9-result-empty';
     target.innerHTML = `
-      <div class="m9-result-message ${colorClass}">
-        <i class="bi ${icon}"></i>
-        <strong>${escapeHtml(message || 'Pemindaian gagal.')}</strong>
+      <div class="m9-result-icon" style="background:${isSuccess ? '#dcfce7' : '#fee2e2'}; color:${isSuccess ? '#166534' : '#991b1b'};">
+        <i class="bi ${isSuccess ? 'bi-check-circle' : 'bi-exclamation-triangle'}"></i>
       </div>
+      <strong>${escapeHtml(isSuccess ? 'Berhasil' : 'Peringatan')}</strong>
+      <span>${escapeHtml(message || '')}</span>
     `;
     return;
   }
 
+  const nama = escapeHtml(attendance.nama || 'Siswa');
+  const kelas = escapeHtml(attendance.kelas || '-');
+  const waktu = escapeHtml(m9FormatDisplayTime_(attendance.jam || attendance.waktu || attendance.jam_scan));
+  const statusRaw = String(attendance.status || '-');
+  const status = escapeHtml(statusRaw);
+  const isLate = statusRaw.toLowerCase().includes('terlambat');
+
+  target.className = 'm9-result-card';
   target.innerHTML = `
-    <div class="m9-result-card ${colorClass}">
-      <div class="m9-result-top">
-        <span class="m9-result-status">
-          <i class="bi ${icon}"></i>
-          ${escapeHtml(attendance.status || 'Tidak diketahui')}
+    <div style="padding:14px; border-radius:12px; border:1px solid ${isSuccess ? '#bbf7d0' : '#fecaca'}; background:${isSuccess ? '#f0fdf4' : '#fef2f2'};">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+        <strong style="font-size:15px; color:#0f172a;">${nama}</strong>
+        <span style="padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; background:${isLate ? '#fef3c7' : '#dcfce7'}; color:${isLate ? '#92400e' : '#166534'};">
+          ${status}
         </span>
-        <strong>${escapeHtml(attendance.jam || '-')}</strong>
       </div>
-
-      <h3>${escapeHtml(attendance.nama || '-')}</h3>
-      <p>${escapeHtml(attendance.kelas || '-')}</p>
-
-      <div class="m9-result-detail">
-        <span>Sesi</span>
-        <strong>${escapeHtml(attendance.sesi || '-')}</strong>
-      </div>
-
-      <div class="m9-result-message-text">
-        ${escapeHtml(message || '')}
+      <div style="font-size:13px; color:#334155; display:grid; gap:4px;">
+        <div>Kelas: <strong>${kelas}</strong></div>
+        <div>Waktu Absen: <strong>${waktu}</strong></div>
+        <div style="color:#64748b; font-size:12px;">${escapeHtml(message || '')}</div>
       </div>
     </div>
   `;
@@ -4679,3 +4676,66 @@ function siHandleSubmit(e) {
     .saveSchoolIdentityData(siGetToken(), payload);
 }
 
+function m9FormatDisplayTime_(val) {
+  if (!val) return '-';
+  const str = String(val).trim();
+
+  // Jika formatnya sudah HH:mm atau HH:mm:ss
+  const directMatch = str.match(/^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/);
+  if (directMatch) {
+    return directMatch[1] + ':' + directMatch[2] + (directMatch[3] ? ':' + directMatch[3] : '');
+  }
+
+  // Jika string Date seperti "Sat Dec 30 1899 13:02:34 GMT+0707..."
+  const embeddedTime = str.match(/\b([01]\d|2[0-3]):([0-5]\d):([0-5]\d)\b/);
+  if (embeddedTime) {
+    return embeddedTime[1] + ':' + embeddedTime[2] + ':' + embeddedTime[3];
+  }
+
+  return str;
+}
+
+function m9RenderRecent() {
+  const container = document.getElementById('m9Recent');
+  if (!container) return;
+
+  const list = Array.isArray(M9_STATE.recent) ? M9_STATE.recent : [];
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="m9-empty">
+        <p>Belum ada data scan terbaru hari ini.</p>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = list.map(function(item, idx) {
+    const nama = escapeHtml(item.nama || 'Siswa');
+    const kelas = escapeHtml(item.kelas || '-');
+    const jam = escapeHtml(m9FormatDisplayTime_(item.jam || item.waktu || item.jam_scan));
+    const statusRaw = String(item.status || 'Hadir');
+    const status = escapeHtml(statusRaw);
+    const isLate = statusRaw.toLowerCase().includes('terlambat');
+
+    return `
+      <div class="m9-recent-item" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid #e2e8f0; border-radius:10px; background:#fff; margin-bottom:8px;">
+        <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+          <span style="min-width:24px; height:24px; border-radius:6px; background:#eff6ff; color:#1d4ed8; font-weight:700; font-size:12px; display:inline-flex; align-items:center; justify-content:center;">
+            ${idx + 1}
+          </span>
+          <div style="min-width:0;">
+            <div style="font-weight:700; font-size:14px; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+              ${nama}
+            </div>
+            <div style="font-size:12px; color:#64748b;">
+              Kelas: <strong>${kelas}</strong> • Waktu: <strong>${jam}</strong>
+            </div>
+          </div>
+        </div>
+        <span style="padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; background:${isLate ? '#fef3c7' : '#dcfce7'}; color:${isLate ? '#92400e' : '#166534'};">
+          ${status}
+        </span>
+      </div>
+    `;
+  }).join('');
+}
