@@ -4761,6 +4761,11 @@ const M10_STATE = {
   search: ''
 };
 
+Object.assign(M10_STATE, {
+  selectedStudentId: '',
+  selectedStudentLabel: ''
+});
+
 function m10GetToken() {
   return sessionStorage.getItem(AUTH_SESSION_KEY) || '';
 }
@@ -4784,6 +4789,9 @@ function renderManualAttendancePage() {
     `;
     return;
   }
+
+  M10_STATE.selectedStudentId = '';
+  M10_STATE.selectedStudentLabel = '';
 
   content.innerHTML = `
     <div class="m10-page">
@@ -4822,7 +4830,7 @@ function renderManualAttendancePage() {
         <div class="m10-panel-heading">
           <div>
             <h3><i class="bi bi-pencil-square"></i> Input Kehadiran Manual</h3>
-            <p>Pilih sesi absensi, kelas/siswa, serta status kehadiran lalu simpan.</p>
+            <p>Pilih sesi absensi, ketik nama/NIS siswa untuk mencari, lalu tentukan status kehadiran.</p>
           </div>
         </div>
 
@@ -4837,18 +4845,23 @@ function renderManualAttendancePage() {
               </select>
             </div>
 
-            <div class="m10-field">
-              <label for="m10ClassFilter">Filter Kelas Siswa</label>
-              <select id="m10ClassFilter" class="m10-control">
-                <option value="">Semua Kelas</option>
-              </select>
-            </div>
-
-            <div class="m10-field">
-              <label for="m10Student">Siswa</label>
-              <select id="m10Student" class="m10-control" required disabled>
-                <option value="">Memuat siswa...</option>
-              </select>
+            <div class="m10-field m10-field-wide">
+              <label for="m10StudentSearch">Cari Nama Siswa</label>
+              <div class="m10-combobox" id="m10StudentCombobox">
+                <input
+                  type="text"
+                  id="m10StudentSearch"
+                  class="m10-control"
+                  autocomplete="off"
+                  placeholder="Ketik nama siswa atau NIS untuk mencari..."
+                >
+                <div id="m10StudentSuggestions" class="m10-suggestions"></div>
+              </div>
+              <div id="m10SelectedStudent" class="m10-selected-student">
+                <span id="m10SelectedStudentText"></span>
+                <button type="button" class="m10-clear-student" id="m10ClearStudentBtn">Ganti</button>
+              </div>
+              <small>Pilih salah satu nama siswa yang muncul dari hasil pencarian otomatis.</small>
             </div>
 
             <div class="m10-field">
@@ -4898,7 +4911,7 @@ function renderManualAttendancePage() {
         <div class="m10-toolbar">
           <div class="m10-search">
             <i class="bi bi-search"></i>
-            <input type="text" id="m10Search" placeholder="Cari nama siswa, NIS, atau sesi...">
+            <input type="text" id="m10Search" placeholder="Cari nama siswa, NIS, kelas, atau sesi...">
           </div>
           <select id="m10FilterStatus" class="m10-filter-select">
             <option value="">Semua Status</option>
@@ -4936,10 +4949,30 @@ function renderManualAttendancePage() {
   `;
 
   document.getElementById('m10RefreshBtn').addEventListener('click', m10LoadBootstrap);
-  document.getElementById('m10ClassFilter').addEventListener('change', m10PopulateStudentOptions);
+  document.getElementById('m10StudentSearch').addEventListener('input', function() {
+    M10_STATE.selectedStudentId = '';
+    M10_STATE.selectedStudentLabel = '';
+    m10UpdateSelectedStudentBadge();
+    m10RenderStudentSuggestions(this.value);
+  });
+  document.getElementById('m10StudentSearch').addEventListener('focus', function() {
+    if (this.value.trim()) {
+      m10RenderStudentSuggestions(this.value);
+    }
+  });
+  document.getElementById('m10ClearStudentBtn').addEventListener('click', function() {
+    m10ClearSelectedStudent(true);
+  });
+  document.addEventListener('click', function(ev) {
+    const box = document.getElementById('m10StudentCombobox');
+    const sug = document.getElementById('m10StudentSuggestions');
+    if (box && sug && !box.contains(ev.target)) {
+      sug.classList.remove('show');
+    }
+  });
   document.getElementById('m10Form').addEventListener('submit', m10HandleSubmit);
   document.getElementById('m10ResetBtn').addEventListener('click', function() {
-    setTimeout(m10PopulateStudentOptions, 0);
+    setTimeout(function() { m10ClearSelectedStudent(false); }, 0);
   });
   document.getElementById('m10Search').addEventListener('input', function() {
     M10_STATE.search = this.value.trim().toLowerCase();
@@ -4951,6 +4984,98 @@ function renderManualAttendancePage() {
   });
 
   m10LoadBootstrap();
+}
+
+function m10UpdateSelectedStudentBadge() {
+  const badge = document.getElementById('m10SelectedStudent');
+  const textEl = document.getElementById('m10SelectedStudentText');
+  if (!badge || !textEl) return;
+
+  if (M10_STATE.selectedStudentId && M10_STATE.selectedStudentLabel) {
+    textEl.textContent = 'Terpilih: ' + M10_STATE.selectedStudentLabel;
+    badge.classList.add('show');
+  } else {
+    textEl.textContent = '';
+    badge.classList.remove('show');
+  }
+}
+
+function m10ClearSelectedStudent(focusInput) {
+  M10_STATE.selectedStudentId = '';
+  M10_STATE.selectedStudentLabel = '';
+  const input = document.getElementById('m10StudentSearch');
+  const sug = document.getElementById('m10StudentSuggestions');
+  if (input) {
+    input.value = '';
+    if (focusInput) input.focus();
+  }
+  if (sug) {
+    sug.innerHTML = '';
+    sug.classList.remove('show');
+  }
+  m10UpdateSelectedStudentBadge();
+}
+
+function m10RenderStudentSuggestions(query) {
+  const sug = document.getElementById('m10StudentSuggestions');
+  if (!sug) return;
+
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) {
+    sug.innerHTML = '';
+    sug.classList.remove('show');
+    return;
+  }
+
+  const matches = M10_STATE.students.filter(function(st) {
+    const nama = String(st.nama || '').toLowerCase();
+    const nis = String(st.nis || '').toLowerCase();
+    const kelas = String(st.kelas || '').toLowerCase();
+    return nama.includes(q) || nis.includes(q) || kelas.includes(q);
+  }).slice(0, 20);
+
+  if (!matches.length) {
+    sug.innerHTML = `<div style="padding:10px 12px; font-size:12px; color:#64748b;">Tidak ada siswa yang cocok dengan "${escapeHtml(query)}".</div>`;
+    sug.classList.add('show');
+    return;
+  }
+
+  sug.innerHTML = matches.map(function(st) {
+    const label = st.nama + (st.kelas ? ' • ' + st.kelas : '');
+    const sub = [
+      st.nis ? 'NIS: ' + st.nis : '',
+      st.kelas ? 'Kelas: ' + st.kelas : ''
+    ].filter(Boolean).join(' | ');
+
+    return `
+      <button
+        type="button"
+        class="m10-suggestion-item"
+        data-id="${escapeHtml(st.id)}"
+        data-label="${escapeHtml(label)}"
+      >
+        <strong>${escapeHtml(st.nama)}</strong>
+        <small>${escapeHtml(sub || '-')}</small>
+      </button>
+    `;
+  }).join('');
+
+  sug.querySelectorAll('.m10-suggestion-item').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      const id = this.getAttribute('data-id') || '';
+      const label = this.getAttribute('data-label') || '';
+      M10_STATE.selectedStudentId = id;
+      M10_STATE.selectedStudentLabel = label;
+
+      const input = document.getElementById('m10StudentSearch');
+      if (input) input.value = label;
+
+      sug.classList.remove('show');
+      m10UpdateSelectedStudentBadge();
+    });
+  });
+
+  sug.classList.add('show');
 }
 
 function m10ShowAlert(isSuccess, text) {
@@ -5003,8 +5128,6 @@ function m10LoadBootstrap() {
       if (recCountEl) recCountEl.textContent = String(M10_STATE.records.length);
 
       m10PopulateSchedules();
-      m10PopulateClassFilter();
-      m10PopulateStudentOptions();
       m10RenderTable();
     })
     .withFailureHandler(function(err) {
@@ -5075,6 +5198,13 @@ function m10PopulateStudentOptions() {
 function m10HandleSubmit(e) {
   e.preventDefault();
 
+  if (!M10_STATE.selectedStudentId) {
+    m10ShowAlert(false, 'Ketik dan pilih nama siswa dari daftar pencarian terlebih dahulu.');
+    const input = document.getElementById('m10StudentSearch');
+    if (input) input.focus();
+    return;
+  }
+
   const btn = document.getElementById('m10SubmitBtn');
   if (btn) {
     btn.disabled = true;
@@ -5083,7 +5213,7 @@ function m10HandleSubmit(e) {
 
   const payload = {
     pengaturan_absensi_id: document.getElementById('m10Schedule').value,
-    siswa_id: document.getElementById('m10Student').value,
+    siswa_id: M10_STATE.selectedStudentId,
     status: document.getElementById('m10Status').value,
     keterangan: document.getElementById('m10Note').value.trim()
   };
@@ -5101,7 +5231,7 @@ function m10HandleSubmit(e) {
       }
 
       m10ShowAlert(true, res.message || 'Absensi manual berhasil disimpan.');
-      document.getElementById('m10Student').value = '';
+      m10ClearSelectedStudent(false);
       document.getElementById('m10Note').value = '';
 
       if (res.record) {
