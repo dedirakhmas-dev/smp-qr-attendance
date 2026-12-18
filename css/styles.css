@@ -2956,3 +2956,52 @@ body {
   .m12-print-header { display: block !important; margin-bottom: 12px; border-bottom: 2px solid #0f172a; padding-bottom: 8px; }
   .m12-table { min-width: 0 !important; font-size: 10px; }
 }
+
+/* =========================================
+   M12 - SKELETON LOADING
+========================================= */
+@keyframes m12Shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.m12-skel {
+  background: linear-gradient(90deg, #eef2f7 25%, #f8fafc 50%, #eef2f7 75%);
+  background-size: 200% 100%;
+  animation: m12Shimmer 1.35s ease-in-out infinite;
+  border-radius: 8px;
+}
+
+.m12-skel-val {
+  height: 26px;
+  width: 68%;
+  margin-top: 6px;
+}
+
+.m12-skel-line {
+  height: 14px;
+  width: 100%;
+}
+
+.m12-skel-line.short { width: 55%; }
+.m12-skel-line.mid { width: 78%; }
+
+.m12-card.is-loading strong {
+  display: none;
+}
+
+.m12-card .m12-skel-val {
+  display: none;
+}
+
+.m12-card.is-loading .m12-skel-val {
+  display: block;
+}
+
+@media print {
+  .m12-skel,
+  .m12-skel-val,
+  .m12-skel-line {
+    display: none !important;
+  }
+}
