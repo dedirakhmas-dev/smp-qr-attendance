@@ -2917,3 +2917,42 @@ body {
 .m11-log-item{padding:10px;border:1px solid #e8edf4;border-radius:10px;margin-bottom:8px;font-size:12px}
 @media(max-width:900px){.m11-summary,.m11-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.m11-summary,.m11-form-grid{grid-template-columns:1fr}}
+
+/* =========================================
+   M12 - LAPORAN ABSENSI & CETAK A4
+========================================= */
+.m12-page{display:flex;flex-direction:column;gap:16px}
+.m12-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.m12-heading h2{margin:4px 0;color:var(--primary);font-size:23px;font-weight:800}
+.m12-heading p{margin:0;color:var(--muted);font-size:12px}
+.m12-panel{background:#fff;border:1px solid var(--border);border-radius:16px;padding:18px}
+.m12-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.m12-field{display:flex;flex-direction:column;gap:4px}
+.m12-field label{font-size:11px;font-weight:700;color:#334155}
+.m12-input,.m12-select{min-height:40px;border:1px solid #dbe3ef;border-radius:10px;padding:8px 10px;font-size:12px;background:#fff;color:var(--text)}
+.m12-summary{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.m12-card{background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px}
+.m12-card span{display:block;font-size:11px;color:var(--muted)}
+.m12-card strong{display:block;font-size:21px;font-weight:800;color:var(--primary);margin-top:4px}
+.m12-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.m12-tab{border:1px solid var(--border);background:#f8fafc;color:var(--primary);border-radius:9px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer}
+.m12-tab.active{background:var(--primary);color:#fff;border-color:var(--primary)}
+.m12-table-wrap{overflow-x:auto;border:1px solid #edf1f6;border-radius:12px}
+.m12-table{width:100%;border-collapse:collapse;min-width:760px}
+.m12-table th{background:#f8fafc;color:var(--muted);font-size:10px;text-transform:uppercase;padding:10px 12px;text-align:left;border-bottom:1px solid #e8edf4}
+.m12-table td{padding:10px 12px;border-bottom:1px solid #edf1f6;font-size:12px}
+.m12-btn{min-height:38px;border:0;border-radius:9px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.m12-btn-primary{background:var(--primary);color:#fff}
+.m12-btn-light{background:#edf2f8;color:var(--primary)}
+.m12-print-header{display:none}
+@media(max-width:1000px){.m12-summary{grid-template-columns:repeat(3,minmax(0,1fr))}.m12-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.m12-summary,.m12-filters{grid-template-columns:1fr}}
+
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+  .sidebar, .topbar, .m12-no-print, .m12-tabs { display: none !important; }
+  .main-content, .page-content, .m12-page { margin: 0 !important; padding: 0 !important; width: 100% !important; }
+  .m12-panel, .m12-card { border: 1px solid #cbd5e1 !important; box-shadow: none !important; break-inside: avoid; }
+  .m12-print-header { display: block !important; margin-bottom: 12px; border-bottom: 2px solid #0f172a; padding-bottom: 8px; }
+  .m12-table { min-width: 0 !important; font-size: 10px; }
+}
