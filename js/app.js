@@ -5065,15 +5065,22 @@ function renderManualAttendancePage() {
   m10LoadBootstrap();
 }
 
-function m10OpenCorrectModal(recordId) {
-  const rec = (M10_STATE.records || []).find(function(r) {
-    return String(r.id) === String(recordId);
-  });
+function m10OpenCorrectModal(recordId, fallbackRecord) {
+  let rec = (typeof M10_STATE !== 'undefined' && Array.isArray(M10_STATE.records))
+    ? M10_STATE.records.find(function(r) { return String(r.id) === String(recordId); })
+    : null;
+
+  if (!rec && fallbackRecord) {
+    rec = fallbackRecord;
+  }
 
   if (!rec) {
     m10ShowAlert(false, 'Data absensi tidak ditemukan untuk dikoreksi.');
     return;
   }
+
+  const modal = ensureCorrectModal_();
+  if (!modal) return;
 
   document.getElementById('m10CorrectId').value = rec.id || '';
   document.getElementById('m10CorrectStatus').value = rec.status || 'Hadir';
@@ -5085,7 +5092,7 @@ function m10OpenCorrectModal(recordId) {
     <div><strong>Status Saat Ini:</strong> ${escapeHtml(rec.status || '-')}</div>
   `;
 
-  document.getElementById('m10CorrectModal').classList.add('show');
+  modal.classList.add('show');
 }
 
 function m10CloseCorrectModal() {
@@ -5130,8 +5137,23 @@ function m10HandleCorrectSubmit(e) {
         if (idx >= 0) {
           M10_STATE.records[idx] = Object.assign({}, M10_STATE.records[idx], res.record);
         }
-        m10RenderTable();
-      } else {
+        if (typeof m10RenderTable === 'function') {
+          m10RenderTable();
+        }
+
+        // LETAKKAN DI SINI: sinkronkan perubahan ke tabel M13 (Absensi Terakhir)
+        if (typeof M13_STATE !== 'undefined' && Array.isArray(M13_STATE.logs)) {
+          const m13Idx = M13_STATE.logs.findIndex(function(r) {
+            return String(r.id) === String(res.record.id);
+          });
+          if (m13Idx >= 0) {
+            M13_STATE.logs[m13Idx] = Object.assign({}, M13_STATE.logs[m13Idx], res.record);
+            if (document.getElementById('m13TableBody') && typeof m13RenderTable === 'function') {
+              m13RenderTable();
+            }
+          }
+        }
+      } else if (typeof m10LoadBootstrap === 'function') {
         m10LoadBootstrap();
       }
     })
@@ -6361,12 +6383,83 @@ function m13RenderTable() {
 }
 
 function m13OpenCorrectFromFeed(recordId) {
-  const target = (M13_STATE.logs || []).find(function(r) { return String(r.id) === String(recordId); });
+  const target = (M13_STATE.logs || []).find(function(r) {
+    return String(r.id) === String(recordId);
+  });
   if (!target || typeof m10OpenCorrectModal !== 'function') return;
 
-  if (typeof M10_STATE !== 'undefined' && Array.isArray(M10_STATE.records)) {
-    const exists = M10_STATE.records.some(function(r) { return String(r.id) === String(recordId); });
-    if (!exists) M10_STATE.records.unshift(target);
-  }
-  m10OpenCorrectModal(recordId);
+  m10OpenCorrectModal(recordId, target);
+}
+
+function ensureCorrectModal_() {
+  let modal = document.getElementById('m10CorrectModal');
+  if (modal) return modal;
+
+  const host = document.getElementById('app') || document.body;
+  if (!host) return null;
+
+  const wrapper = document.createElement('div');
+  wrapper.innerHTML = `
+    <div class="m10-modal" id="m10CorrectModal">
+      <div class="m10-modal-card">
+        <div class="m10-modal-header">
+          <div>
+            <h4>Koreksi Absensi</h4>
+            <p>Perubahan status dan keterangan akan dicatat beserta identitas operator.</p>
+          </div>
+          <button type="button" class="m10-modal-close" id="m10CloseCorrectBtn">
+            <i class="bi bi-x-lg"></i>
+          </button>
+        </div>
+
+        <div class="m10-summary-box" id="m10CorrectMeta"></div>
+
+        <form id="m10CorrectForm">
+          <input type="hidden" id="m10CorrectId">
+
+          <div class="m10-field" style="margin-bottom:12px;">
+            <label for="m10CorrectStatus">Status Kehadiran Baru</label>
+            <select id="m10CorrectStatus" class="m10-control" required>
+              <option value="Hadir">Hadir</option>
+              <option value="Terlambat">Terlambat</option>
+              <option value="Izin">Izin</option>
+              <option value="Sakit">Sakit</option>
+              <option value="Alpa">Alpa</option>
+            </select>
+          </div>
+
+          <div class="m10-field">
+            <label for="m10CorrectNote">Keterangan Koreksi</label>
+            <input
+              type="text"
+              id="m10CorrectNote"
+              class="m10-control"
+              maxlength="200"
+              placeholder="Alasan koreksi atau catatan tambahan..."
+            >
+          </div>
+
+          <div class="m10-form-actions">
+            <button type="button" class="m10-btn-secondary" id="m10CancelCorrectBtn">Batal</button>
+            <button type="submit" class="m10-btn-primary" id="m10SaveCorrectBtn">
+              <i class="bi bi-check-lg"></i>
+              Simpan Koreksi
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+
+  modal = wrapper.firstElementChild;
+  host.appendChild(modal);
+
+  document.getElementById('m10CloseCorrectBtn').addEventListener('click', m10CloseCorrectModal);
+  document.getElementById('m10CancelCorrectBtn').addEventListener('click', m10CloseCorrectModal);
+  document.getElementById('m10CorrectForm').addEventListener('submit', m10HandleCorrectSubmit);
+  modal.addEventListener('click', function(ev) {
+    if (ev.target === modal) m10CloseCorrectModal();
+  });
+
+  return modal;
 }
