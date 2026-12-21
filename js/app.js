@@ -6727,7 +6727,13 @@ function ensureCorrectModal_() {
 const HC_STATE = {
   items: [],
   classes: [],
-  editingId: ''
+  editingId: '',
+  _fetching: false
+};
+
+const HOLIDAY_TOAST_CACHE = {
+  m9: '',
+  m10: ''
 };
 
 function hcGetToken() {
@@ -6735,12 +6741,13 @@ function hcGetToken() {
 }
 
 function hcRenderBannerHtml(id) {
+  const safeId = escapeHtml(id || 'hcHolidayBanner');
   return `
-    <div class="hc-banner" id="${escapeHtml(id || 'hcHolidayBanner')}">
+    <div class="hc-banner" id="${safeId}">
       <i class="bi bi-calendar-x-fill"></i>
       <div>
-        <strong id="${escapeHtml((id || 'hcHolidayBanner') + 'Title')}">Sedang Libur</strong>
-        <span id="${escapeHtml((id || 'hcHolidayBanner') + 'Desc')}"></span>
+        <strong id="${safeId}Title">Sedang Libur</strong>
+        <span id="${safeId}Desc"></span>
       </div>
     </div>
   `;
@@ -6889,17 +6896,22 @@ function renderHolidayCalendarPage() {
     </div>
   `;
 
-  document.getElementById('hcRefreshBtn').addEventListener('click', hcLoad);
+  document.getElementById('hcRefreshBtn')?.addEventListener('click', hcLoad);
   ['hcSearch', 'hcYear', 'hcStatus'].forEach(function(id) {
-    document.getElementById(id).addEventListener(id === 'hcSearch' ? 'input' : 'change', hcLoad);
+    const el = document.getElementById(id);
+    if (el) el.addEventListener(id === 'hcSearch' ? 'input' : 'change', hcLoad);
   });
 
   if (isAdmin) {
-    document.getElementById('hcForm').addEventListener('submit', hcSubmit);
-    document.getElementById('hcCancelBtn').addEventListener('click', hcResetForm);
-    document.getElementById('hcStart').addEventListener('change', function() {
+    document.getElementById('hcForm')?.addEventListener('submit', hcSubmit);
+    document.getElementById('hcCancelBtn')?.addEventListener('click', hcResetForm);
+    document.getElementById('hcStart')?.addEventListener('change', function() {
+      this.setCustomValidity?.('');
       const endEl = document.getElementById('hcEnd');
       if (endEl && !endEl.value) endEl.value = this.value;
+    });
+    document.getElementById('hcEnd')?.addEventListener('change', function() {
+      this.setCustomValidity?.('');
     });
   }
 
@@ -6916,8 +6928,12 @@ function hcResetForm() {
   HC_STATE.editingId = '';
   const idEl = document.getElementById('hcId');
   const titleEl = document.getElementById('hcFormTitle');
+  const startEl = document.getElementById('hcStart');
+  const endEl = document.getElementById('hcEnd');
   if (idEl) idEl.value = '';
   if (titleEl) titleEl.textContent = 'Tambah Hari Libur';
+  startEl?.setCustomValidity?.('');
+  endEl?.setCustomValidity?.('');
   const form = document.getElementById('hcForm');
   if (form) form.reset();
   const classEl = document.getElementById('hcClass');
@@ -6928,9 +6944,9 @@ function hcResetForm() {
 
 function hcLoad() {
   const params = {
-    q: (document.getElementById('hcSearch') && document.getElementById('hcSearch').value.trim()) || '',
-    year: (document.getElementById('hcYear') && document.getElementById('hcYear').value.trim()) || '',
-    status: (document.getElementById('hcStatus') && document.getElementById('hcStatus').value) || ''
+    q: (document.getElementById('hcSearch')?.value || '').trim(),
+    year: (document.getElementById('hcYear')?.value || '').trim(),
+    status: document.getElementById('hcStatus')?.value || ''
   };
 
   google.script.run
@@ -6949,7 +6965,7 @@ function hcLoad() {
         classSel.innerHTML = '<option value="SEMUA">Semua Kelas</option>' + HC_STATE.classes.map(function(c) {
           return `<option value="${escapeHtml(c.id)}">${escapeHtml(c.nama_kelas)}</option>`;
         }).join('');
-        classSel.value = prev;
+        classSel.value = Array.from(classSel.options).some(o => o.value === prev) ? prev : 'SEMUA';
       }
 
       hcRenderTable();
@@ -7018,10 +7034,11 @@ function hcEdit(id) {
   const it = (HC_STATE.items || []).find(function(r) { return String(r.id) === String(id); });
   if (!it) return;
   HC_STATE.editingId = it.id;
-  document.getElementById('hcFormTitle').textContent = 'Edit Hari Libur';
+  const titleEl = document.getElementById('hcFormTitle');
+  if (titleEl) titleEl.textContent = 'Edit Hari Libur';
   document.getElementById('hcId').value = it.id;
-  document.getElementById('hcStart').value = it.tanggal_mulai || '';
-  document.getElementById('hcEnd').value = it.tanggal_selesai || '';
+  document.getElementById('hcStart').value = normalizeIsoDate_(it.tanggal_mulai) || '';
+  document.getElementById('hcEnd').value = normalizeIsoDate_(it.tanggal_selesai) || '';
   document.getElementById('hcCategory').value = it.kategori || 'sekolah';
   document.getElementById('hcName').value = it.nama_libur || '';
   document.getElementById('hcClass').value = it.kelas_id || 'SEMUA';
@@ -7041,7 +7058,6 @@ function normalizeIsoDate_(value) {
 
   const raw = String(value).trim();
 
-  // Format ISO: YYYY-MM-DD
   let m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (m) {
     const year = Number(m[1]);
@@ -7058,7 +7074,6 @@ function normalizeIsoDate_(value) {
     return '';
   }
 
-  // Fallback jika ada nilai DD/MM/YYYY atau DD-MM-YYYY
   m = raw.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
   if (m) {
     const day = Number(m[1]);
@@ -7087,15 +7102,19 @@ function hcSubmit(event) {
   }
 
   const startInput =
+    document.getElementById('hcStart') ||
     document.getElementById('hcTanggalMulai') ||
     document.getElementById('hcStartDate');
   const endInput =
+    document.getElementById('hcEnd') ||
     document.getElementById('hcTanggalSelesai') ||
     document.getElementById('hcEndDate');
+  const saveBtn = document.getElementById('hcSaveBtn');
 
   if (startInput?.validity?.badInput || endInput?.validity?.badInput) {
     const msg = 'Tanggal belum lengkap atau tidak valid.';
-    showToast(msg, 'error');
+    hcAlert(false, msg);
+    if (typeof showToast === 'function') showToast(msg, 'error');
     (startInput?.validity?.badInput ? startInput : endInput)?.focus();
     return;
   }
@@ -7106,14 +7125,16 @@ function hcSubmit(event) {
 
   if (!tanggalMulai || !tanggalSelesai) {
     const msg = 'Tanggal mulai dan tanggal selesai wajib diisi dengan tanggal yang valid.';
-    showToast(msg, 'error');
+    hcAlert(false, msg);
+    if (typeof showToast === 'function') showToast(msg, 'error');
     (!tanggalMulai ? startInput : endInput)?.focus();
     return;
   }
 
   if (tanggalSelesai < tanggalMulai) {
     const msg = 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.';
-    showToast(msg, 'error');
+    hcAlert(false, msg);
+    if (typeof showToast === 'function') showToast(msg, 'error');
     endInput?.setCustomValidity?.(msg);
     endInput?.reportValidity?.();
     endInput?.focus();
@@ -7123,28 +7144,37 @@ function hcSubmit(event) {
   startInput?.setCustomValidity?.('');
   endInput?.setCustomValidity?.('');
 
-  // Sinkronkan nilai input ke YYYY-MM-DD bila sebelumnya ternormalisasi dari format lain
   if (startInput && startInput.value !== tanggalMulai) {
     startInput.value = tanggalMulai;
   }
-  if (endInput && rawEnd && endInput.value !== tanggalSelesai) {
+  if (endInput && endInput.value !== tanggalSelesai) {
     endInput.value = tanggalSelesai;
   }
 
+  const namaLibur = (document.getElementById('hcName')?.value || '').trim();
+  if (!namaLibur) {
+    const msg = 'Nama hari libur wajib diisi.';
+    hcAlert(false, msg);
+    document.getElementById('hcName')?.focus();
+    return;
+  }
+
   const payload = {
-    id: document.getElementById('hcId').value.trim(),
-    tanggal_mulai: document.getElementById('hcStart').value,
-    tanggal_selesai: document.getElementById('hcEnd').value,
-    kategori: document.getElementById('hcCategory').value,
-    nama_libur: document.getElementById('hcName').value.trim(),
-    kelas_id: document.getElementById('hcClass').value,
-    keterangan: document.getElementById('hcNote').value.trim(),
-    aktif: document.getElementById('hcActive').checked
+    id: (document.getElementById('hcId')?.value || '').trim(),
+    tanggal_mulai: tanggalMulai,
+    tanggal_selesai: tanggalSelesai,
+    kategori: document.getElementById('hcCategory')?.value || 'sekolah',
+    nama_libur: namaLibur,
+    kelas_id: document.getElementById('hcClass')?.value || 'SEMUA',
+    keterangan: (document.getElementById('hcNote')?.value || '').trim(),
+    aktif: Boolean(document.getElementById('hcActive')?.checked)
   };
+
+  if (saveBtn) saveBtn.disabled = true;
 
   google.script.run
     .withSuccessHandler(function(res) {
-      btn.disabled = false;
+      if (saveBtn) saveBtn.disabled = false;
       hcAlert(!!(res && res.success), (res && res.message) || 'Selesai.');
       if (res && res.success) {
         hcResetForm();
@@ -7152,24 +7182,17 @@ function hcSubmit(event) {
       }
     })
     .withFailureHandler(function(err) {
-      btn.disabled = false;
+      if (saveBtn) saveBtn.disabled = false;
       hcAlert(false, err && err.message ? err.message : 'Gagal menghubungi server.');
     })
     .saveHolidayCalendar(hcGetToken(), payload);
 }
 
-/**
- * Mencari entri kalender libur aktif yang mencakup `dateStr` (YYYY-MM-DD).
- * @param {string} dateStr
- * @param {string|number=} kelasId Opsional, bila ingin menyaring libur khusus kelas.
- * @returns {Array<Object>}
- */
 function getMatchingHolidays(dateStr, kelasId) {
-  if (!isValidIsoDate(dateStr)) return [];
-  const items = (typeof HC_STATE !== 'undefined' && Array.isArray(HC_STATE.items))
-    ? HC_STATE.items
-    : [];
+  const normalizedDate = normalizeIsoDate_(dateStr);
+  if (!normalizedDate) return [];
 
+  const items = Array.isArray(HC_STATE.items) ? HC_STATE.items : [];
   const targetClass = kelasId !== undefined && kelasId !== null && String(kelasId) !== ''
     ? String(kelasId)
     : '';
@@ -7179,50 +7202,18 @@ function getMatchingHolidays(dateStr, kelasId) {
       return false;
     }
 
-    const start = String(item.tanggal_mulai || '').trim();
-    const end = String(item.tanggal_selesai || start).trim();
-    if (!isValidIsoDate(start) || !isValidIsoDate(end)) return false;
+    const start = normalizeIsoDate_(item.tanggal_mulai);
+    const end = normalizeIsoDate_(item.tanggal_selesai || item.tanggal_mulai);
+    if (!start || !end) return false;
 
-    if (dateStr < start || dateStr > end) return false;
+    if (normalizedDate < start || normalizedDate > end) return false;
 
-    // Jika item memiliki kelas_id spesifik, cocokkan bila targetClass diketahui.
-    if (item.kelas_id !== undefined && item.kelas_id !== null && String(item.kelas_id) !== '') {
-      if (targetClass && String(item.kelas_id) !== targetClass) return false;
-    }
-
-    return true;
-  });
-}
-
-/**
- * Mencari entri kalender libur aktif yang mencakup `dateStr` (YYYY-MM-DD).
- * @param {string} dateStr
- * @param {string|number=} kelasId Opsional, bila ingin menyaring libur khusus kelas.
- * @returns {Array<Object>}
- */
-function getMatchingHolidays(dateStr, kelasId) {
-  if (!isValidIsoDate(dateStr)) return [];
-  const items = (typeof HC_STATE !== 'undefined' && Array.isArray(HC_STATE.items))
-    ? HC_STATE.items
-    : [];
-
-  const targetClass = kelasId !== undefined && kelasId !== null && String(kelasId) !== ''
-    ? String(kelasId)
-    : '';
-
-  return items.filter(function(item) {
-    if (!item || item.aktif === false || String(item.aktif).toLowerCase() === 'false') {
-      return false;
-    }
-
-    const start = String(item.tanggal_mulai || '').trim();
-    const end = String(item.tanggal_selesai || start).trim();
-    if (!isValidIsoDate(start) || !isValidIsoDate(end)) return false;
-
-    if (dateStr < start || dateStr > end) return false;
-
-    // Jika item memiliki kelas_id spesifik, cocokkan bila targetClass diketahui.
-    if (item.kelas_id !== undefined && item.kelas_id !== null && String(item.kelas_id) !== '') {
+    if (
+      item.kelas_id !== undefined &&
+      item.kelas_id !== null &&
+      String(item.kelas_id) !== '' &&
+      String(item.kelas_id).toUpperCase() !== 'SEMUA'
+    ) {
       if (targetClass && String(item.kelas_id) !== targetClass) return false;
     }
 
@@ -7256,19 +7247,14 @@ function hcDelete(id) {
     .deleteHolidayCalendar(hcGetToken(), id);
 }
 
-const HOLIDAY_TOAST_CACHE = {
-  m9: '',
-  m10: ''
-};
-
 function syncHolidaySoftWarning(options) {
   const {
-    scope,          // 'm9' | 'm10'
-    dateStr,        // 'YYYY-MM-DD'
-    kelasId,        // opsional
-    containerId,    // ID elemen notice di dekat kontrol tanggal
+    scope,
+    dateStr,
+    kelasId,
+    containerId,
     toastOnce = true
-  } = options;
+  } = options || {};
 
   const box = document.getElementById(containerId);
   const holidays = getMatchingHolidays(dateStr, kelasId);
@@ -7278,7 +7264,9 @@ function syncHolidaySoftWarning(options) {
       box.innerHTML = '';
       box.hidden = true;
     }
-    HOLIDAY_TOAST_CACHE[scope] = '';
+    if (scope && HOLIDAY_TOAST_CACHE[scope] !== undefined) {
+      HOLIDAY_TOAST_CACHE[scope] = '';
+    }
     return [];
   }
 
@@ -7295,7 +7283,7 @@ function syncHolidaySoftWarning(options) {
   }
 
   const cacheKey = `${dateStr}|${kelasId || ''}`;
-  if (toastOnce && HOLIDAY_TOAST_CACHE[scope] !== cacheKey) {
+  if (toastOnce && scope && HOLIDAY_TOAST_CACHE[scope] !== cacheKey) {
     HOLIDAY_TOAST_CACHE[scope] = cacheKey;
     if (typeof showToast === 'function') {
       showToast(`Tanggal ${dateStr} masuk kalender libur (peringatan lunak).`, 'warning');
