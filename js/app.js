@@ -6759,17 +6759,47 @@ function hcApplyBanner(bannerId, info) {
   const titleEl = document.getElementById(bannerId + 'Title');
   const descEl = document.getElementById(bannerId + 'Desc');
 
-  if (!info || !info.is_holiday) {
+  const source = (info && typeof info.holiday === 'object' && info.holiday)
+    ? Object.assign({}, info, info.holiday)
+    : info;
+
+  if (!source || !source.is_holiday) {
     box.classList.remove('show');
     return;
   }
 
-  if (titleEl) titleEl.textContent = info.message || 'Sedang Libur';
+  const rawStart =
+    source.tanggal_mulai ??
+    source.tanggalMulai ??
+    source.start_date ??
+    source.startDate ??
+    source.start ??
+    source.date ??
+    '';
+
+  const rawEnd =
+    source.tanggal_selesai ??
+    source.tanggalSelesai ??
+    source.end_date ??
+    source.endDate ??
+    source.end ??
+    rawStart;
+
+  const startTxt = (typeof normalizeIsoDate_ === 'function' && normalizeIsoDate_(rawStart)) || String(rawStart || '').trim();
+  const endTxt = (typeof normalizeIsoDate_ === 'function' && normalizeIsoDate_(rawEnd)) || String(rawEnd || '').trim();
+
+  let rangeTxt = 'Tidak tercatat';
+  if (startTxt && endTxt) {
+    rangeTxt = startTxt === endTxt ? startTxt : (startTxt + ' s/d ' + endTxt);
+  } else if (startTxt || endTxt) {
+    rangeTxt = startTxt || endTxt;
+  }
+
+  const category = String(source.category || source.kategori || 'sekolah').toUpperCase();
+
+  if (titleEl) titleEl.textContent = source.message || source.nama_libur || 'Sedang Libur';
   if (descEl) {
-    const rangeTxt = info.tanggal_mulai === info.tanggal_selesai
-      ? info.tanggal_mulai
-      : (info.tanggal_mulai + ' s/d ' + info.tanggal_selesai);
-    descEl.textContent = 'Periode: ' + rangeTxt + ' • Kategori: ' + String(info.category || 'sekolah').toUpperCase();
+    descEl.textContent = 'Periode: ' + rangeTxt + ' • Kategori: ' + category;
   }
   box.classList.add('show');
 }
