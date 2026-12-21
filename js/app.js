@@ -7029,8 +7029,56 @@ function hcEdit(id) {
   document.getElementById('hcActive').checked = !!it.aktif;
 }
 
+function normalizeIsoDate_(value) {
+  if (!value) return '';
+
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    const y = value.getFullYear();
+    const m = String(value.getMonth() + 1).padStart(2, '0');
+    const d = String(value.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  const raw = String(value).trim();
+
+  // Format ISO: YYYY-MM-DD
+  let m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) {
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    if (
+      dt.getUTCFullYear() === year &&
+      dt.getUTCMonth() === month - 1 &&
+      dt.getUTCDate() === day
+    ) {
+      return raw;
+    }
+    return '';
+  }
+
+  // Fallback jika ada nilai DD/MM/YYYY atau DD-MM-YYYY
+  m = raw.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+  if (m) {
+    const day = Number(m[1]);
+    const month = Number(m[2]);
+    const year = Number(m[3]);
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    if (
+      dt.getUTCFullYear() === year &&
+      dt.getUTCMonth() === month - 1 &&
+      dt.getUTCDate() === day
+    ) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+
+  return '';
+}
+
 function isValidIsoDate(value) {
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+  return Boolean(normalizeIsoDate_(value));
 }
 
 function hcSubmit(event) {
@@ -7038,16 +7086,28 @@ function hcSubmit(event) {
     event.preventDefault();
   }
 
-  const startInput = document.getElementById('hcTanggalMulai');
-  const endInput = document.getElementById('hcTanggalSelesai');
+  const startInput =
+    document.getElementById('hcTanggalMulai') ||
+    document.getElementById('hcStartDate');
+  const endInput =
+    document.getElementById('hcTanggalSelesai') ||
+    document.getElementById('hcEndDate');
 
-  const tanggalMulai = (startInput?.value || '').trim();
-  const tanggalSelesai = (endInput?.value || tanggalMulai).trim();
-
-  if (!isValidIsoDate(tanggalMulai) || !isValidIsoDate(tanggalSelesai)) {
-    const msg = 'Format tanggal mulai dan selesai harus valid (YYYY-MM-DD).';
+  if (startInput?.validity?.badInput || endInput?.validity?.badInput) {
+    const msg = 'Tanggal belum lengkap atau tidak valid.';
     showToast(msg, 'error');
-    startInput?.focus();
+    (startInput?.validity?.badInput ? startInput : endInput)?.focus();
+    return;
+  }
+
+  const tanggalMulai = normalizeIsoDate_(startInput?.value);
+  const rawEnd = (endInput?.value || '').trim();
+  const tanggalSelesai = rawEnd ? normalizeIsoDate_(rawEnd) : tanggalMulai;
+
+  if (!tanggalMulai || !tanggalSelesai) {
+    const msg = 'Tanggal mulai dan tanggal selesai wajib diisi dengan tanggal yang valid.';
+    showToast(msg, 'error');
+    (!tanggalMulai ? startInput : endInput)?.focus();
     return;
   }
 
@@ -7060,7 +7120,16 @@ function hcSubmit(event) {
     return;
   }
 
+  startInput?.setCustomValidity?.('');
   endInput?.setCustomValidity?.('');
+
+  // Sinkronkan nilai input ke YYYY-MM-DD bila sebelumnya ternormalisasi dari format lain
+  if (startInput && startInput.value !== tanggalMulai) {
+    startInput.value = tanggalMulai;
+  }
+  if (endInput && rawEnd && endInput.value !== tanggalSelesai) {
+    endInput.value = tanggalSelesai;
+  }
 
   const payload = {
     id: document.getElementById('hcId').value.trim(),
