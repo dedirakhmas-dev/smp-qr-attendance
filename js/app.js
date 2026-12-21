@@ -1810,13 +1810,17 @@ function renderM6Table(response) {
       return `<td>${value}</td>`;
     }).join('');
 
+    const itemLabel = item.nama || item.nama_kelas || item.nama_semester || item.nama_tahun_pelajaran || item.nis || '';
+
     const actions = M6_STATE.canWrite ? `
       <td class="m6-actions">
-        <button type="button" title="Edit" onclick="editM6Item('${escapeHtml(item.id)}')">
+        <button type="button" title="Edit" data-m6-action="edit" data-id="${escapeHtml(item.id)}">
           <i class="bi bi-pencil-square"></i>
         </button>
         <button type="button" title="Hapus" class="danger"
-          onclick="removeM6Item('${escapeHtml(item.id)}','${escapeHtml(item.nama || item.nama_kelas || item.nama_semester || item.nama_tahun_pelajaran || item.nis || '')}')">
+          data-m6-action="delete"
+          data-id="${escapeHtml(item.id)}"
+          data-label="${escapeHtml(itemLabel)}">
           <i class="bi bi-trash3"></i>
         </button>
       </td>
@@ -1846,18 +1850,40 @@ function renderM6Table(response) {
         <span>Menampilkan ${items.length} dari ${pagination.total || 0} data</span>
         <div>
           <button type="button" ${pagination.page <= 1 ? 'disabled' : ''}
-            onclick="changeM6Page(${(pagination.page || 1) - 1})">
+            data-m6-page="${(pagination.page || 1) - 1}">
             <i class="bi bi-chevron-left"></i>
           </button>
           <span>Halaman ${pagination.page || 1} / ${pagination.totalPages || 1}</span>
           <button type="button" ${pagination.page >= pagination.totalPages ? 'disabled' : ''}
-            onclick="changeM6Page(${(pagination.page || 1) + 1})">
+            data-m6-page="${(pagination.page || 1) + 1}">
             <i class="bi bi-chevron-right"></i>
           </button>
         </div>
       </div>
     </div>
   `;
+
+  if (!target.dataset.m6Delegated) {
+    target.dataset.m6Delegated = '1';
+    target.addEventListener('click', function(ev) {
+      const pageBtn = ev.target.closest('[data-m6-page]');
+      if (pageBtn && !pageBtn.disabled) {
+        changeM6Page(pageBtn.dataset.m6Page);
+        return;
+      }
+
+      const actBtn = ev.target.closest('[data-m6-action]');
+      if (!actBtn) return;
+
+      const action = actBtn.dataset.m6Action;
+      const id = actBtn.dataset.id || '';
+      if (action === 'edit') {
+        editM6Item(id);
+      } else if (action === 'delete') {
+        removeM6Item(id, actBtn.dataset.label || '');
+      }
+    });
+  }
 }
 
 function changeM6Page(page) {
@@ -2355,8 +2381,8 @@ function m7RenderTable() {
           <div class="m7-actions">
             ${
               item.has_qr
-                ? `<button class="m7-icon-btn" title="Lihat QR"
-                    onclick="m7PreviewQr('${escapeHtml(item.id)}')">
+                ? `<button type="button" class="m7-icon-btn" title="Lihat QR"
+                    data-m7-action="preview" data-id="${escapeHtml(item.id)}">
                     <i class="bi bi-eye"></i>
                   </button>`
                 : ''
@@ -2364,16 +2390,16 @@ function m7RenderTable() {
             ${
               isAdmin
                 ? item.has_qr
-                  ? `<button class="m7-icon-btn" title="Terbitkan ulang"
-                      onclick="m7Generate('${escapeHtml(item.id)}',true)">
+                  ? `<button type="button" class="m7-icon-btn" title="Terbitkan ulang"
+                      data-m7-action="generate" data-id="${escapeHtml(item.id)}" data-force="1">
                       <i class="bi bi-arrow-repeat"></i>
                     </button>
-                    <button class="m7-icon-btn m7-icon-danger" title="Nonaktifkan QR"
-                      onclick="m7Revoke('${escapeHtml(item.qr_id)}')">
+                    <button type="button" class="m7-icon-btn m7-icon-danger" title="Nonaktifkan QR"
+                      data-m7-action="revoke" data-qr-id="${escapeHtml(item.qr_id)}">
                       <i class="bi bi-x-circle"></i>
                     </button>`
-                  : `<button class="m7-icon-btn m7-icon-primary" title="Buat QR"
-                      onclick="m7Generate('${escapeHtml(item.id)}',false)">
+                  : `<button type="button" class="m7-icon-btn m7-icon-primary" title="Buat QR"
+                      data-m7-action="generate" data-id="${escapeHtml(item.id)}" data-force="0">
                       <i class="bi bi-qr-code"></i>
                     </button>`
                 : ''
@@ -2386,6 +2412,23 @@ function m7RenderTable() {
 
   html += '</tbody></table>';
   target.innerHTML = html;
+
+  if (!target.dataset.m7Delegated) {
+    target.dataset.m7Delegated = '1';
+    target.addEventListener('click', function(ev) {
+      const btn = ev.target.closest('[data-m7-action]');
+      if (!btn) return;
+
+      const action = btn.dataset.m7Action;
+      if (action === 'preview') {
+        m7PreviewQr(btn.dataset.id || '');
+      } else if (action === 'generate') {
+        m7Generate(btn.dataset.id || '', btn.dataset.force === '1');
+      } else if (action === 'revoke') {
+        m7Revoke(btn.dataset.qrId || '');
+      }
+    });
+  }
 }
 
 function m7RenderPagination() {
@@ -4369,16 +4412,32 @@ function uRenderTable() {
           </span>
         </td>
         <td style="padding:10px; text-align:right; white-space:nowrap;">
-          <button type="button" class="m9-btn-secondary" style="padding:4px 8px; font-size:12px;" onclick="uEditById('${escapeHtml(u.id)}')">
+          <button type="button" class="m9-btn-secondary" style="padding:4px 8px; font-size:12px;" data-u-action="edit" data-id="${escapeHtml(u.id)}">
             <i class="bi bi-pencil"></i> Edit
           </button>
-          <button type="button" class="m9-btn-secondary" style="padding:4px 8px; font-size:12px; color:#b91c1c;" onclick="uDeleteById('${escapeHtml(u.id)}', '${escapeHtml(u.username)}')">
+          <button type="button" class="m9-btn-secondary" style="padding:4px 8px; font-size:12px; color:#b91c1c;" data-u-action="delete" data-id="${escapeHtml(u.id)}" data-username="${escapeHtml(u.username)}">
             <i class="bi bi-trash"></i> Hapus
           </button>
         </td>
       </tr>
     `;
   }).join('');
+
+  if (!tbody.dataset.uDelegated) {
+    tbody.dataset.uDelegated = '1';
+    tbody.addEventListener('click', function(ev) {
+      const btn = ev.target.closest('[data-u-action]');
+      if (!btn) return;
+
+      const action = btn.dataset.uAction;
+      const id = btn.dataset.id || '';
+      if (action === 'edit') {
+        uEditById(id);
+      } else if (action === 'delete') {
+        uDeleteById(id, btn.dataset.username || '');
+      }
+    });
+  }
 }
 
 function uOpenModal(user) {
