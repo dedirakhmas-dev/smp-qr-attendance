@@ -3431,6 +3431,24 @@ function m8DeleteSchedule(id) {
 /* =========================================
    M9 - OFFLINE / RETRY QUEUE CONFIG
 ========================================= */
+const M9_STATE = {
+  scanner: null,
+  libraryLoading: false,
+  libraryReady: false,
+  scanning: false,
+  processing: false,
+  schedules: [],
+  recent: [],
+  selectedSchedule: '',
+  lastResult: null,
+  currentDate: '',
+  queue: [],
+  failedQueue: [],
+  draining: false,
+  retryTimer: null,
+  seenInSession: new Set(),
+  pendingCount: 0
+};
 
 const M9_QUEUE_CONFIG = {
   STORAGE_KEY: 'SMPQR_M9_QUEUE_V1',
@@ -3439,16 +3457,6 @@ const M9_QUEUE_CONFIG = {
   MAX_BACKOFF_MS: 8000,
   MAX_FAILED_ITEMS: 100
 };
-
-Object.assign(M9_STATE, {
-  queue: [],
-  failedQueue: [],
-  draining: false,
-  retryTimer: null,
-  seenInSession: new Set(),
-  pendingCount: 0,
-  currentDate: ''
-});
 
 function m9GetQueueStorageKey_() {
   const token = m9GetToken();
@@ -3659,19 +3667,6 @@ function m9MoveToFailedQueue_(job, errorMsg) {
 /* =========================================
    M9 - QR SCANNER FRONTEND
 ========================================= */
-
-const M9_STATE = {
-  scanner: null,
-  libraryLoading: false,
-  libraryReady: false,
-  scanning: false,
-  processing: false,
-  schedules: [],
-  recent: [],
-  selectedSchedule: '',
-  lastResult: null,
-  currentDate: ''
-};
 
 function m9GetToken() {
   return sessionStorage.getItem(AUTH_SESSION_KEY) || '';
@@ -4221,17 +4216,10 @@ function m9ResetCameraUI() {
 ========================================= */
 
 const M9_SCAN_CONFIG = {
-  NEXT_SCAN_DELAY: 1000,   // Jeda 1 detik agar kartu QR sempat dijauhkan
+  NEXT_SCAN_DELAY: 1000,
   ERROR_COOLDOWN: 1200,
   MAX_RECENT: 10
 };
-
-Object.assign(M9_STATE, {
-  queue: [],
-  draining: false,
-  seenInSession: new Set(),
-  pendingCount: 0
-});
 
 function m9GetLocalClock_() {
   const now = new Date();
@@ -4599,10 +4587,12 @@ function m9PlayBeep(success) {
 
 /* Hentikan kamera jika pengguna berpindah halaman */
 function m9StopBeforeNavigate() {
+  if (typeof M9_STATE === 'undefined') return;
   if (M9_STATE.scanner && M9_STATE.scanning) {
     m9StopScanner();
   }
 }
+
 /* =========================================
    MANAJEMEN PENGGUNA (CRUD FRONTEND)
 ========================================= */
