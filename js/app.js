@@ -14,6 +14,33 @@ function initApp() {
     .getBootstrapState();
 }
 
+function m9BindOnlineResume_() {
+  if (window.__M9_ONLINE_BOUND__) return;
+  window.__M9_ONLINE_BOUND__ = true;
+
+  window.addEventListener('online', function() {
+    if (typeof m9ClearRetryTimer_ === 'function') {
+      m9ClearRetryTimer_();
+    }
+
+    if (typeof M9_STATE !== 'undefined' && Array.isArray(M9_STATE.queue) && M9_STATE.queue.length > 0) {
+      if (typeof showToast === 'function') {
+        showToast('Koneksi kembali. Melanjutkan antrean scan QR...', 'info');
+      }
+      if (typeof m9DrainQueue_ === 'function') {
+        m9DrainQueue_();
+      }
+    } else if (typeof M9_STATE !== 'undefined' && Array.isArray(M9_STATE.failedQueue) && M9_STATE.failedQueue.length > 0) {
+      if (typeof m9RenderFailedQueuePanel_ === 'function') {
+        m9RenderFailedQueuePanel_();
+      }
+    }
+  });
+}
+
+// Panggil di initApp() atau DOMContentLoaded:
+m9BindOnlineResume_();
+
 function handleBootstrap(response) {
   if (!response || !response.success) {
     showFatalError(
