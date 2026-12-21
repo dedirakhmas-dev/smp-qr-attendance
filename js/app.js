@@ -226,7 +226,10 @@ function showActivationSuccess(school) {
     return;
   }
 
-  document.getElementById('app').innerHTML = `
+  const app = document.getElementById('app');
+  if (!app) return;
+
+  app.innerHTML = `
     <div class="activation-success">
       <div class="success-icon">
         <i class="bi bi-check-lg"></i>
@@ -237,19 +240,24 @@ function showActivationSuccess(school) {
 
       <div class="school-identity">
         <div>Identitas sekolah</div>
-        <div><strong>Nama Sekolah:</strong> ${escapeHtml(school.name || '')}</div>
+        <div><strong>Nama Sekolah:</strong> ${escapeHtml(school.name || school.schoolName || '')}</div>
         <div><strong>NPSN:</strong> ${escapeHtml(school.npsn || '')}</div>
       </div>
 
-      <button type="button" onclick="showWelcome({
-        schoolId: '${escapeHtml(school.id || '')}',
-        npsn: '${escapeHtml(school.npsn || '')}',
-        schoolName: '${escapeHtml(school.name || '')}'
-      })">
+      <button type="button" id="btnActivationContinue">
         Lanjutkan <i class="bi bi-arrow-right"></i>
       </button>
     </div>
   `;
+
+  document.getElementById('btnActivationContinue')
+    ?.addEventListener('click', function() {
+      showWelcome({
+        schoolId: school.id || school.schoolId || '',
+        npsn: school.npsn || '',
+        schoolName: school.name || school.schoolName || ''
+      });
+    });
 }
 
 function showWelcome(school) {
@@ -336,12 +344,15 @@ function showFatalError(message) {
         <p class="text-secondary small">
           ${escapeHtml(message)}
         </p>
-        <button class="btn-primary-custom" onclick="initApp()">
+        <button type="button" class="btn-primary-custom" id="btnRetryFatal">
           Coba Lagi
         </button>
       </section>
     </main>
   `;
+
+  document.getElementById('btnRetryFatal')
+    ?.addEventListener('click', initApp);
 }
 
 function handleError(error) {
@@ -503,12 +514,15 @@ function showDatabaseError(message) {
       <h2>Database Belum Siap</h2>
       <p>${escapeHtml(message)}</p>
 
-      <button type="button" onclick="startDatabaseSetup()">
+      <button type="button" id="btnRetryDbSetup">
         Coba Lagi
         <i class="bi bi-arrow-clockwise"></i>
       </button>
     </div>
   `;
+
+  document.getElementById('btnRetryDbSetup')
+    ?.addEventListener('click', startDatabaseSetup);
 }
 
 const AUTH_SESSION_KEY = 'SMPQR_AUTH_SESSION';
@@ -992,6 +1006,9 @@ function navigatePage(page) {
   if (typeof m9StopBeforeNavigate === 'function') {
     m9StopBeforeNavigate();
   }
+  if (typeof m13StopPolling === 'function') {
+    m13StopPolling();
+  }
 
   if (!menu) return;
 
@@ -1011,11 +1028,6 @@ function navigatePage(page) {
     loadDashboard();
     return;
   }
-
-  /*if (page === 'pengguna' && M4_CURRENT_USER.role === 'admin') {
-    renderUserManagementPlaceholder();
-    return;
-  }*/
 
   if (page === 'pengguna' && M4_CURRENT_USER.role === 'admin') {
     renderUsersPage('pengguna');
@@ -1061,7 +1073,7 @@ function navigatePage(page) {
 
   if (page === 'manual') {
     renderManualAttendancePage();
-    return; 
+    return;
   }
 
   if (page === 'monitoring') {
@@ -1083,7 +1095,6 @@ function navigatePage(page) {
     renderHolidayCalendarPage();
     return;
   }
-
 
   const title = menu.label;
   setPageTitle(title);
@@ -1361,14 +1372,14 @@ function renderQuickActions(role) {
     operator: [
       {label:'Pemindaian QR',icon:'bi-qr-code-scan',page:'scanner'},
       {label:'Absensi Manual',icon:'bi-pencil-square',page:'manual'},
-      {label:'Absensi Terakhir',icon:'bi-clock-history',page:'riwayat'}
+      {label:'Absensi Terakhir',icon:'bi-clock-history',page:'terakhir'}
     ]
   };
 
   return (actions[role] || []).map(function(item) {
     return `
-      <button type="button" class="quick-action" data-quick-page="${item.page}">
-        <span><i class="bi ${item.icon}"></i></span>
+      <button type="button" class="quick-action" data-quick-page="${escapeHtml(item.page)}">
+        <span><i class="bi ${escapeHtml(item.icon)}"></i></span>
         <strong>${escapeHtml(item.label)}</strong>
         <i class="bi bi-chevron-right quick-arrow"></i>
       </button>
@@ -1456,7 +1467,7 @@ function loadDashboardInsights() {
         target.innerHTML = `
           <div class="m5-error">
             ${escapeHtml(response?.message || 'Statistik gagal dimuat.')}
-            <button type="button" onclick="loadDashboardInsights()">Coba lagi</button>
+            <button type="button" data-m5-retry="1">Coba lagi</button>
           </div>
         `;
         return;
@@ -2240,15 +2251,20 @@ function renderQrManagementPage() {
       <div class="m7-pagination" id="m7Pagination"></div>
     </div>
 
-    <div class="m7-modal" id="m7QrModal" onclick="m7CloseModal(event)">
-      <div class="m7-modal-card" onclick="event.stopPropagation()">
-        <button class="m7-modal-close" onclick="m7CloseModal()">
+    <div class="m7-modal" id="m7QrModal">
+      <div class="m7-modal-card">
+        <button type="button" class="m7-modal-close" id="m7CloseModalBtn">
           <i class="bi bi-x-lg"></i>
         </button>
         <div id="m7QrPreview"></div>
       </div>
     </div>
   `;
+  const qrModal = document.getElementById('m7QrModal');
+  qrModal?.addEventListener('click', m7CloseModal);
+  document.getElementById('m7CloseModalBtn')?.addEventListener('click', function() {
+    m7CloseModal();
+  });
 
   document.getElementById('m7Filter').value = M7_STATE.filter;
   m7LoadStudents();
@@ -2890,14 +2906,14 @@ function renderAttendanceSettingsPage() {
       </section>
     </div>
 
-    <div class="m8-modal" id="m8Modal" onclick="m8CloseModal(event)">
-      <div class="m8-modal-card" onclick="event.stopPropagation()">
+    <div class="m8-modal" id="m8Modal">
+      <div class="m8-modal-card">
         <div class="m8-modal-header">
           <div>
             <h4 id="m8ModalTitle">Form Pengaturan</h4>
             <p id="m8ModalSubtitle">Lengkapi informasi berikut.</p>
           </div>
-          <button type="button" onclick="m8CloseModal()" class="m8-close">
+          <button type="button" id="m8CloseModalBtn" class="m8-close">
             <i class="bi bi-x-lg"></i>
           </button>
         </div>
@@ -2905,8 +2921,11 @@ function renderAttendanceSettingsPage() {
       </div>
     </div>
   `;
-
-  m8LoadData();
+  const m8Modal = document.getElementById('m8Modal');
+  m8Modal?.addEventListener('click', m8CloseModal);
+  document.getElementById('m8CloseModalBtn')?.addEventListener('click', function() {
+    m8CloseModal();
+  });
 }
 
 function m8GetSessionToken() {
