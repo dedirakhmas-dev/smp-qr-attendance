@@ -1674,18 +1674,36 @@ function renderMasterDataPage(entity) {
   M6_STATE.search = '';
   M6_STATE.editing = null;
 
+  if (typeof closeM6ImportPreview === 'function') {
+    closeM6ImportPreview();
+  }
+
   const content = document.getElementById('pageContent');
   if (!content) {
     showToast('Area konten aplikasi tidak ditemukan.', 'error');
     return;
   }
 
+  const label = M6_LABELS[entity] || entity;
+  const labelLower = label.toLowerCase();
+  const isStudent = entity === 'siswa';
+
+  const importButtonsHtml = isStudent ? `
+    <button class="m6-secondary-btn" id="m6TemplateButton" type="button">
+      <i class="bi bi-filetype-csv"></i> Template CSV
+    </button>
+    <button class="m6-secondary-btn" id="m6ImportButton" type="button">
+      <i class="bi bi-upload"></i> Import CSV/Excel
+    </button>
+    <input type="file" id="m6ImportFileInput" accept=".csv,.xlsx,.xls" hidden>
+  ` : '';
+
   content.innerHTML = `
     <div class="m6-page">
       <div class="m6-page-heading">
         <div>
-          <h2>${M6_LABELS[entity]}</h2>
-          <p>Kelola data ${M6_LABELS[entity].toLowerCase()} sekolah.</p>
+          <h2>${escapeHtml(label)}</h2>
+          <p>Kelola data ${escapeHtml(labelLower)} sekolah.</p>
         </div>
         <button class="m6-primary-btn" id="m6AddButton" type="button">
           <i class="bi bi-plus-lg"></i> Tambah Data
@@ -1696,28 +1714,55 @@ function renderMasterDataPage(entity) {
         <div class="m6-search">
           <i class="bi bi-search"></i>
           <input id="m6SearchInput" type="search"
-            placeholder="Cari ${M6_LABELS[entity].toLowerCase()}...">
+            placeholder="Cari ${escapeHtml(labelLower)}...">
         </div>
+        ${importButtonsHtml}
+        <button class="m6-secondary-btn" id="m6ExportButton" type="button">
+          <i class="bi bi-download"></i> Export CSV
+        </button>
         <button class="m6-secondary-btn" id="m6RefreshButton" type="button">
           <i class="bi bi-arrow-clockwise"></i> Muat Ulang
         </button>
       </div>
 
       <div id="m6FormContainer"></div>
+      <div id="m6ImportPreviewContainer"></div>
       <div id="m6TableContainer"></div>
     </div>
   `;
 
-  document.getElementById('m6AddButton').addEventListener('click', function() {
+  document.getElementById('m6AddButton')?.addEventListener('click', function() {
     openM6Form(null);
   });
 
-  document.getElementById('m6RefreshButton').addEventListener('click', function() {
+  document.getElementById('m6RefreshButton')?.addEventListener('click', function() {
     loadM6Data();
   });
 
+  document.getElementById('m6ExportButton')?.addEventListener('click', function() {
+    if (typeof exportM6Csv === 'function') exportM6Csv();
+  });
+
+  if (isStudent) {
+    document.getElementById('m6TemplateButton')?.addEventListener('click', function() {
+      if (typeof downloadM6StudentTemplateCsv === 'function') downloadM6StudentTemplateCsv();
+    });
+
+    document.getElementById('m6ImportButton')?.addEventListener('click', function() {
+      if (!M6_STATE.canWrite) {
+        showToast('Anda tidak memiliki hak akses untuk mengimpor data.', 'warning');
+        return;
+      }
+      document.getElementById('m6ImportFileInput')?.click();
+    });
+
+    document.getElementById('m6ImportFileInput')?.addEventListener('change', function(event) {
+      if (typeof handleM6ImportFileChange === 'function') handleM6ImportFileChange(event);
+    });
+  }
+
   let searchTimer = null;
-  document.getElementById('m6SearchInput').addEventListener('input', function(event) {
+  document.getElementById('m6SearchInput')?.addEventListener('input', function(event) {
     clearTimeout(searchTimer);
     const value = event.target.value;
     searchTimer = setTimeout(function() {
@@ -7614,4 +7659,462 @@ function syncHolidaySoftWarning(options) {
   }
 
   return holidays;
+}
+
+/* =========================================
+   M6 - IMPORT / EXPORT CSV & EXCEL
+========================================= */
+
+const M6_IMPORT_STATE = {
+  rows: [],
+  validCount: 0,
+  errorCount: 0,
+  importing: false
+};
+
+function m6CsvEscape_(val) {
+  const s = String(val ?? '');
+  if (/[",\n\r;]/.test(s)) {
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  return s;
+}
+
+function m6DownloadFile_(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType || 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+}
+
+function downloadM6StudentTemplateCsv() {
+  const headers = [
+    'nis', 'nisn', 'nama', 'jenis_kelamin',
+    'tempat_lahir', 'tanggal_lahir', 'alamat',
+    'no_hp', 'email', 'tahun_pelajaran', 'kelas', 'status'
+  ];
+  const sample = [
+    '2026001', '0098765432', 'Ahmad Fauzi', 'L',
+    'Bojonegoro', '2013-05-14', 'Jl. Raya Baureno No. 10',
+    '081234567890', 'ahmad@example.com', '2026/2027', '7A', 'aktif'
+  ];
+  const csv = '\uFEFF' + [headers.map(m6CsvEscape_).join(','), sample.map(m6CsvEscape_).join(',')].join('\r\n');
+  m6DownloadFile_('template_siswa_m6.csv', csv);
+}
+
+function exportM6Csv() {
+  const entity = M6_STATE.entity;
+  const items = Array.isArray(M6_STATE.items) ? M6_STATE.items : [];
+  if (!items.length) {
+    showToast('Tidak ada data untuk di-export.', 'warning');
+    return;
+  }
+
+  let cols = [];
+  if (entity === 'siswa') {
+    cols = ['nis', 'nisn', 'nama', 'jenis_kelamin', 'tempat_lahir', 'tanggal_lahir', 'alamat', 'no_hp', 'email', 'nama_kelas', 'nama_tahun_pelajaran', 'status'];
+  } else if (entity === 'kelas') {
+    cols = ['nama_kelas', 'tingkat', 'wali_kelas', 'nama_tahun_pelajaran', 'aktif'];
+  } else if (entity === 'semester') {
+    cols = ['nama_semester', 'nama_tahun_pelajaran', 'tanggal_mulai', 'tanggal_selesai', 'aktif'];
+  } else {
+    cols = ['nama_tahun_pelajaran', 'tanggal_mulai', 'tanggal_selesai', 'aktif'];
+  }
+
+  const lines = [
+    cols.map(m6CsvEscape_).join(','),
+    ...items.map(function(row) {
+      return cols.map(function(k) { return m6CsvEscape_(row[k]); }).join(',');
+    })
+  ];
+
+  const today = new Date().toISOString().slice(0, 10);
+  m6DownloadFile_(`master_${entity}_${today}.csv`, '\uFEFF' + lines.join('\r\n'));
+  showToast(`Export CSV ${entity} (${items.length} baris) berhasil.`, 'success');
+}
+
+function m6DetectDelimiter_(line) {
+  const commas = (line.match(/,/g) || []).length;
+  const semis = (line.match(/;/g) || []).length;
+  return semis > commas ? ';' : ',';
+}
+
+function m6ParseCsvText_(text) {
+  const clean = String(text || '').replace(/^\uFEFF/, '');
+  const firstLine = clean.split(/\r?\n/)[0] || '';
+  const delim = m6DetectDelimiter_(firstLine);
+
+  const rows = [];
+  let row = [];
+  let cur = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    const next = clean[i + 1];
+
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delim) {
+      row.push(cur.trim());
+      cur = '';
+    } else if (ch === '\r' && next === '\n') {
+      row.push(cur.trim());
+      if (row.some(Boolean)) rows.push(row);
+      row = [];
+      cur = '';
+      i++;
+    } else if (ch === '\n' || ch === '\r') {
+      row.push(cur.trim());
+      if (row.some(Boolean)) rows.push(row);
+      row = [];
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+
+  if (cur.length || row.length) {
+    row.push(cur.trim());
+    if (row.some(Boolean)) rows.push(row);
+  }
+
+  if (rows.length < 2) return [];
+
+  const headers = rows[0].map(function(h) {
+    return String(h || '').toLowerCase().trim().replace(/\s+/g, '_');
+  });
+
+  return rows.slice(1).map(function(cells, idx) {
+    const obj = { _rowNumber: idx + 2 };
+    headers.forEach(function(h, cIdx) {
+      obj[h] = cells[cIdx] !== undefined ? String(cells[cIdx]).trim() : '';
+    });
+    return obj;
+  });
+}
+
+function m6NormalizeHeaderKey_(h) {
+  const map = {
+    nama_siswa: 'nama',
+    nama_lengkap: 'nama',
+    jk: 'jenis_kelamin',
+    gender: 'jenis_kelamin',
+    kelas_id: 'kelas',
+    nama_kelas: 'kelas',
+    tahun_ajaran: 'tahun_pelajaran',
+    tahun_pelajaran_id: 'tahun_pelajaran',
+    nama_tahun_pelajaran: 'tahun_pelajaran',
+    hp: 'no_hp',
+    telepon: 'no_hp'
+  };
+  const key = String(h || '').toLowerCase().trim().replace(/\s+/g, '_');
+  return map[key] || key;
+}
+
+function m6ResolveRefs_(rawRow) {
+  const refs = M6_STATE.references || {};
+  const years = Array.isArray(refs.tahun) ? refs.tahun : [];
+  const classes = Array.isArray(refs.kelas) ? refs.kelas : [];
+
+  const norm = {};
+  Object.keys(rawRow).forEach(function(k) {
+    if (k === '_rowNumber') return;
+    norm[m6NormalizeHeaderKey_(k)] = rawRow[k];
+  });
+
+  const yearRaw = String(norm.tahun_pelajaran || '').trim();
+  const matchedYear = years.find(function(y) {
+    return String(y.id) === yearRaw || String(y.nama || '').toLowerCase() === yearRaw.toLowerCase();
+  }) || years.find(function(y) { return y.aktif; });
+
+  const yearId = matchedYear ? String(matchedYear.id) : '';
+
+  const classRaw = String(norm.kelas || '').trim();
+  const matchedClass = classes.find(function(c) {
+    const sameYear = !yearId || !c.tahunPelajaranId || String(c.tahunPelajaranId) === yearId;
+    const matchName = String(c.nama || '').toLowerCase() === classRaw.toLowerCase();
+    const matchId = String(c.id) === classRaw;
+    return (matchId || matchName) && sameYear;
+  }) || classes.find(function(c) {
+    return String(c.id) === classRaw || String(c.nama || '').toLowerCase() === classRaw.toLowerCase();
+  });
+
+  return {
+    _rowNumber: rawRow._rowNumber,
+    nis: String(norm.nis || '').trim(),
+    nisn: String(norm.nisn || '').replace(/\D/g, '').trim(),
+    nama: String(norm.nama || '').trim(),
+    jenis_kelamin: String(norm.jenis_kelamin || '').toUpperCase().trim(),
+    tempat_lahir: String(norm.tempat_lahir || '').trim(),
+    tanggal_lahir: String(norm.tanggal_lahir || '').trim(),
+    alamat: String(norm.alamat || '').trim(),
+    no_hp: String(norm.no_hp || '').trim(),
+    email: String(norm.email || '').trim(),
+    tahun_pelajaran_id: yearId,
+    tahun_pelajaran_label: matchedYear ? matchedYear.nama : yearRaw,
+    kelas_id: matchedClass ? String(matchedClass.id) : '',
+    kelas_label: matchedClass ? matchedClass.nama : classRaw,
+    status: (String(norm.status || 'aktif').toLowerCase() || 'aktif')
+  };
+}
+
+function m6ValidateStudentRows_(rawRows) {
+  const seenNis = new Set();
+  const seenNisn = new Set();
+
+  return rawRows.map(function(raw) {
+    const row = m6ResolveRefs_(raw);
+    const errors = [];
+
+    if (!row.nis) {
+      errors.push('NIS wajib diisi');
+    } else if (seenNis.has(row.nis)) {
+      errors.push('NIS duplikat di file');
+    } else {
+      seenNis.add(row.nis);
+    }
+
+    if (row.nisn) {
+      if (!/^\d{10}$/.test(row.nisn)) {
+        errors.push('NISN harus 10 digit angka');
+      } else if (seenNisn.has(row.nisn)) {
+        errors.push('NISN duplikat di file');
+      } else {
+        seenNisn.add(row.nisn);
+      }
+    }
+
+    if (!row.nama || row.nama.length < 2) {
+      errors.push('Nama wajib diisi');
+    }
+
+    if (!['L', 'P'].includes(row.jenis_kelamin)) {
+      errors.push('Jenis kelamin harus L atau P');
+    }
+
+    if (!row.tahun_pelajaran_id) {
+      errors.push('Tahun pelajaran tidak cocok');
+    }
+
+    if (!row.kelas_id) {
+      errors.push('Kelas tidak ditemukan/tidak cocok');
+    }
+
+    if (!['aktif', 'lulus', 'keluar'].includes(row.status)) {
+      errors.push('Status harus aktif/lulus/keluar');
+    }
+
+    return Object.assign({}, row, {
+      _valid: errors.length === 0,
+      _errors: errors
+    });
+  });
+}
+
+async function handleM6ImportFileChange(event) {
+  const file = event.target.files && event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+
+  if (!M6_STATE.references) {
+    showToast('Memuat referensi kelas & tahun pelajaran dulu...', 'info');
+    loadM6Data();
+    return;
+  }
+
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  let rawRows = [];
+
+  try {
+    if (ext === 'csv') {
+      const text = await file.text();
+      rawRows = m6ParseCsvText_(text);
+    } else if (ext === 'xlsx' || ext === 'xls') {
+      if (typeof XLSX === 'undefined') {
+        showToast('Library XLSX belum dimuat. Gunakan file CSV atau muat SheetJS.', 'warning');
+        return;
+      }
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const jsonRows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+      rawRows = jsonRows.map(function(r, idx) {
+        return Object.assign({ _rowNumber: idx + 2 }, r);
+      });
+    } else {
+      showToast('Format file tidak didukung. Pilih .csv, .xlsx, atau .xls.', 'error');
+      return;
+    }
+  } catch (err) {
+    showToast('Gagal membaca file: ' + (err?.message || err), 'error');
+    return;
+  }
+
+  if (!rawRows.length) {
+    showToast('File kosong atau tidak memiliki baris data.', 'warning');
+    return;
+  }
+
+  const validated = m6ValidateStudentRows_(rawRows);
+  M6_IMPORT_STATE.rows = validated;
+  M6_IMPORT_STATE.validCount = validated.filter(r => r._valid).length;
+  M6_IMPORT_STATE.errorCount = validated.length - M6_IMPORT_STATE.validCount;
+
+  renderM6ImportPreview();
+}
+
+function renderM6ImportPreview() {
+  const container = document.getElementById('m6ImportPreviewContainer');
+  if (!container) return;
+
+  const { rows, validCount, errorCount, importing } = M6_IMPORT_STATE;
+  if (!rows.length) {
+    container.innerHTML = '';
+    return;
+  }
+
+  const bodyRows = rows.map(function(r) {
+    const badge = r._valid
+      ? '<span class="m6-status active">Valid</span>'
+      : `<span class="m6-status inactive" title="${escapeHtml(r._errors.join('; '))}">Error</span>`;
+    const note = r._valid ? '-' : escapeHtml(r._errors.join(', '));
+
+    return `
+      <tr>
+        <td>${r._rowNumber}</td>
+        <td>${escapeHtml(r.nis || '-')}</td>
+        <td>${escapeHtml(r.nisn || '-')}</td>
+        <td>${escapeHtml(r.nama || '-')}</td>
+        <td>${escapeHtml(r.jenis_kelamin || '-')}</td>
+        <td>${escapeHtml(r.kelas_label || '-')}</td>
+        <td>${badge}</td>
+        <td style="color:#b91c1c;font-size:12px;">${note}</td>
+      </tr>
+    `;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="m6-form-card" style="margin-top:14px;">
+      <div class="m6-form-heading">
+        <div>
+          <h3>Preview Import Siswa (${rows.length} baris)</h3>
+          <p>Valid: <strong>${validCount}</strong> • Error: <strong>${errorCount}</strong></p>
+        </div>
+        <button type="button" class="m6-close-btn" id="m6CloseImportPreview">
+          <i class="bi bi-x-lg"></i>
+        </button>
+      </div>
+
+      <div class="m6-table-scroll" style="max-height:320px;overflow:auto;">
+        <table class="m6-table">
+          <thead>
+            <tr>
+              <th>Baris</th><th>NIS</th><th>NISN</th><th>Nama</th>
+              <th>L/P</th><th>Kelas</th><th>Status</th><th>Catatan Validasi</th>
+            </tr>
+          </thead>
+          <tbody>${bodyRows}</tbody>
+        </table>
+      </div>
+
+      <div class="m6-form-actions" style="margin-top:12px;">
+        <button type="button" class="m6-secondary-btn" id="m6CancelImportBtn" ${importing ? 'disabled' : ''}>
+          Batal
+        </button>
+        <button type="button" class="m6-primary-btn" id="m6CommitImportBtn" ${importing || validCount === 0 ? 'disabled' : ''}>
+          <i class="bi bi-cloud-upload"></i>
+          ${importing ? 'Mengimpor...' : `Impor ${validCount} Baris Valid`}
+        </button>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('m6CloseImportPreview')?.addEventListener('click', closeM6ImportPreview);
+  document.getElementById('m6CancelImportBtn')?.addEventListener('click', closeM6ImportPreview);
+  document.getElementById('m6CommitImportBtn')?.addEventListener('click', commitM6StudentImport);
+}
+
+function closeM6ImportPreview() {
+  M6_IMPORT_STATE.rows = [];
+  M6_IMPORT_STATE.validCount = 0;
+  M6_IMPORT_STATE.errorCount = 0;
+  M6_IMPORT_STATE.importing = false;
+  const container = document.getElementById('m6ImportPreviewContainer');
+  if (container) container.innerHTML = '';
+}
+
+function commitM6StudentImport() {
+  const validRows = M6_IMPORT_STATE.rows.filter(r => r._valid).map(function(r) {
+    return {
+      nis: r.nis,
+      nisn: r.nisn,
+      nama: r.nama,
+      jenis_kelamin: r.jenis_kelamin,
+      tempat_lahir: r.tempat_lahir,
+      tanggal_lahir: r.tanggal_lahir,
+      alamat: r.alamat,
+      no_hp: r.no_hp,
+      email: r.email,
+      tahun_pelajaran_id: r.tahun_pelajaran_id,
+      kelas_id: r.kelas_id,
+      status: r.status
+    };
+  });
+
+  if (!validRows.length) return;
+
+  const token = sessionStorage.getItem(AUTH_SESSION_KEY);
+  const BATCH_SIZE = 25;
+  const batches = [];
+  for (let i = 0; i < validRows.length; i += BATCH_SIZE) {
+    batches.push(validRows.slice(i, i + BATCH_SIZE));
+  }
+
+  M6_IMPORT_STATE.importing = true;
+  renderM6ImportPreview();
+
+  let imported = 0;
+  let failed = 0;
+
+  function runBatch(index) {
+    if (index >= batches.length) {
+      M6_IMPORT_STATE.importing = false;
+      showToast(`Import selesai: ${imported} berhasil${failed ? ', ' + failed + ' gagal' : ''}.`, failed ? 'warning' : 'success');
+      closeM6ImportPreview();
+      loadM6Data();
+      return;
+    }
+
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (res && res.success) {
+          imported += Number(res.importedCount || batches[index].length);
+        } else {
+          failed += batches[index].length;
+        }
+        runBatch(index + 1);
+      })
+      .withFailureHandler(function() {
+        failed += batches[index].length;
+        runBatch(index + 1);
+      })
+      .importMasterStudentsBatch(token, batches[index]);
+  }
+
+  runBatch(0);
 }
