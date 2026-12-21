@@ -3415,11 +3415,56 @@ const M9_STATE = {
   schedules: [],
   recent: [],
   selectedSchedule: '',
-  lastResult: null
+  lastResult: null,
+  currentDate: ''
 };
 
 function m9GetToken() {
   return sessionStorage.getItem(AUTH_SESSION_KEY) || '';
+}
+
+function m9SyncHolidayWarning_(dateStr) {
+  const targetDate = dateStr || M9_STATE.currentDate || '';
+  if (!targetDate || typeof syncHolidaySoftWarning !== 'function') return;
+
+  const applyWarning = function() {
+    syncHolidaySoftWarning({
+      scope: 'm9',
+      dateStr: targetDate,
+      containerId: 'm9HolidayWarning',
+      toastOnce: true
+    });
+  };
+
+  if (
+    typeof HC_STATE !== 'undefined' &&
+    !Array.isArray(HC_STATE.items) &&
+    !HC_STATE._fetching &&
+    typeof getHolidayCalendarList === 'function'
+  ) {
+    HC_STATE._fetching = true;
+    HC_STATE.items = [];
+    const token = m9GetToken();
+    if (token && typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          HC_STATE._fetching = false;
+          if (res && res.success && Array.isArray(res.items)) {
+            HC_STATE.items = res.items;
+          }
+          applyWarning();
+        })
+        .withFailureHandler(function() {
+          HC_STATE._fetching = false;
+          applyWarning();
+        })
+        .getHolidayCalendarList(token, { status: 'aktif' });
+      return;
+    }
+    HC_STATE._fetching = false;
+  }
+
+  applyWarning();
 }
 
 function renderScannerPage() {
@@ -3448,9 +3493,13 @@ function renderScannerPage() {
   M9_STATE.recent = [];
   M9_STATE.selectedSchedule = '';
   M9_STATE.lastResult = null;
+  M9_STATE.currentDate = '';
   M9_STATE.queue = [];
   M9_STATE.draining = false;
   M9_STATE.pendingCount = 0;
+  if (typeof HOLIDAY_TOAST_CACHE !== 'undefined') {
+    HOLIDAY_TOAST_CACHE.m9 = '';
+  }
   if (M9_STATE.seenInSession && typeof M9_STATE.seenInSession.clear === 'function') {
     M9_STATE.seenInSession.clear();
   } else {
@@ -3477,6 +3526,7 @@ function renderScannerPage() {
       </div>
 
       ${holidayBannerHtml}
+      <div id="m9HolidayWarning" hidden></div>
 
       <div class="m9-info-grid">
         <div class="m9-info-card">
@@ -3596,6 +3646,7 @@ function renderScannerPage() {
       M9_STATE.selectedSchedule = this.value;
       M9_STATE.seenInSession = new Set();
       m9RenderScheduleInfo();
+      m9SyncHolidayWarning_();
     });
 
   m9LoadData();
@@ -4908,6 +4959,56 @@ function m10GetToken() {
   return sessionStorage.getItem(AUTH_SESSION_KEY) || '';
 }
 
+function m10SyncHolidayWarning_(dateStr) {
+  const targetDate = dateStr || M10_STATE.date || '';
+  if (!targetDate || typeof syncHolidaySoftWarning !== 'function') return;
+
+  const selectedStudent = (M10_STATE.students || []).find(function(s) {
+    return String(s.id) === String(M10_STATE.selectedStudentId || '');
+  });
+  const kelasId = selectedStudent ? (selectedStudent.kelas_id || '') : '';
+
+  const applyWarning = function() {
+    syncHolidaySoftWarning({
+      scope: 'm10',
+      dateStr: targetDate,
+      kelasId: kelasId,
+      containerId: 'm10HolidayWarning',
+      toastOnce: true
+    });
+  };
+
+  if (
+    typeof HC_STATE !== 'undefined' &&
+    !Array.isArray(HC_STATE.items) &&
+    !HC_STATE._fetching &&
+    typeof getHolidayCalendarList === 'function'
+  ) {
+    HC_STATE._fetching = true;
+    HC_STATE.items = [];
+    const token = m10GetToken();
+    if (token && typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          HC_STATE._fetching = false;
+          if (res && res.success && Array.isArray(res.items)) {
+            HC_STATE.items = res.items;
+          }
+          applyWarning();
+        })
+        .withFailureHandler(function() {
+          HC_STATE._fetching = false;
+          applyWarning();
+        })
+        .getHolidayCalendarList(token, { status: 'aktif' });
+      return;
+    }
+    HC_STATE._fetching = false;
+  }
+
+  applyWarning();
+}
+
 function renderManualAttendancePage() {
   const content = document.getElementById('pageContent');
   if (!content) return;
@@ -4930,6 +5031,9 @@ function renderManualAttendancePage() {
 
   M10_STATE.selectedStudentId = '';
   M10_STATE.selectedStudentLabel = '';
+  if (typeof HOLIDAY_TOAST_CACHE !== 'undefined') {
+    HOLIDAY_TOAST_CACHE.m10 = '';
+  }
 
   const holidayBannerHtml = typeof hcRenderBannerHtml === 'function'
     ? hcRenderBannerHtml('m10HolidayBanner')
@@ -4950,6 +5054,7 @@ function renderManualAttendancePage() {
       </div>
 
       ${holidayBannerHtml}
+      <div id="m10HolidayWarning" hidden></div>
 
       <div class="m10-info-grid">
         <div class="m10-info-card">
@@ -5149,6 +5254,7 @@ function renderManualAttendancePage() {
     M10_STATE.selectedStudentLabel = '';
     m10UpdateSelectedStudentBadge();
     m10RenderStudentSuggestions(this.value);
+    m10SyncHolidayWarning_();
   });
   document.getElementById('m10StudentSearch').addEventListener('focus', function() {
     if (this.value.trim()) {
@@ -5157,17 +5263,24 @@ function renderManualAttendancePage() {
   });
   document.getElementById('m10ClearStudentBtn').addEventListener('click', function() {
     m10ClearSelectedStudent(true);
+    m10SyncHolidayWarning_();
   });
-  document.addEventListener('click', function(ev) {
-    const box = document.getElementById('m10StudentCombobox');
-    const sug = document.getElementById('m10StudentSuggestions');
-    if (box && sug && !box.contains(ev.target)) {
-      sug.classList.remove('show');
-    }
-  });
+  if (!document.documentElement.dataset.m10OutsideClickBound) {
+    document.documentElement.dataset.m10OutsideClickBound = '1';
+    document.addEventListener('click', function(ev) {
+      const box = document.getElementById('m10StudentCombobox');
+      const sug = document.getElementById('m10StudentSuggestions');
+      if (box && sug && !box.contains(ev.target)) {
+        sug.classList.remove('show');
+      }
+    });
+  }
   document.getElementById('m10Form').addEventListener('submit', m10HandleSubmit);
   document.getElementById('m10ResetBtn').addEventListener('click', function() {
-    setTimeout(function() { m10ClearSelectedStudent(false); }, 0);
+    setTimeout(function() {
+      m10ClearSelectedStudent(false);
+      m10SyncHolidayWarning_();
+    }, 0);
   });
   document.getElementById('m10Search').addEventListener('input', function() {
     M10_STATE.search = this.value.trim().toLowerCase();
@@ -6916,10 +7029,38 @@ function hcEdit(id) {
   document.getElementById('hcActive').checked = !!it.aktif;
 }
 
-function hcSubmit(e) {
-  e.preventDefault();
-  const btn = document.getElementById('hcSaveBtn');
-  btn.disabled = true;
+function isValidIsoDate(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+}
+
+function hcSubmit(event) {
+  if (event && typeof event.preventDefault === 'function') {
+    event.preventDefault();
+  }
+
+  const startInput = document.getElementById('hcTanggalMulai');
+  const endInput = document.getElementById('hcTanggalSelesai');
+
+  const tanggalMulai = (startInput?.value || '').trim();
+  const tanggalSelesai = (endInput?.value || tanggalMulai).trim();
+
+  if (!isValidIsoDate(tanggalMulai) || !isValidIsoDate(tanggalSelesai)) {
+    const msg = 'Format tanggal mulai dan selesai harus valid (YYYY-MM-DD).';
+    showToast(msg, 'error');
+    startInput?.focus();
+    return;
+  }
+
+  if (tanggalSelesai < tanggalMulai) {
+    const msg = 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.';
+    showToast(msg, 'error');
+    endInput?.setCustomValidity?.(msg);
+    endInput?.reportValidity?.();
+    endInput?.focus();
+    return;
+  }
+
+  endInput?.setCustomValidity?.('');
 
   const payload = {
     id: document.getElementById('hcId').value.trim(),
@@ -6948,6 +7089,91 @@ function hcSubmit(e) {
     .saveHolidayCalendar(hcGetToken(), payload);
 }
 
+/**
+ * Mencari entri kalender libur aktif yang mencakup `dateStr` (YYYY-MM-DD).
+ * @param {string} dateStr
+ * @param {string|number=} kelasId Opsional, bila ingin menyaring libur khusus kelas.
+ * @returns {Array<Object>}
+ */
+function getMatchingHolidays(dateStr, kelasId) {
+  if (!isValidIsoDate(dateStr)) return [];
+  const items = (typeof HC_STATE !== 'undefined' && Array.isArray(HC_STATE.items))
+    ? HC_STATE.items
+    : [];
+
+  const targetClass = kelasId !== undefined && kelasId !== null && String(kelasId) !== ''
+    ? String(kelasId)
+    : '';
+
+  return items.filter(function(item) {
+    if (!item || item.aktif === false || String(item.aktif).toLowerCase() === 'false') {
+      return false;
+    }
+
+    const start = String(item.tanggal_mulai || '').trim();
+    const end = String(item.tanggal_selesai || start).trim();
+    if (!isValidIsoDate(start) || !isValidIsoDate(end)) return false;
+
+    if (dateStr < start || dateStr > end) return false;
+
+    // Jika item memiliki kelas_id spesifik, cocokkan bila targetClass diketahui.
+    if (item.kelas_id !== undefined && item.kelas_id !== null && String(item.kelas_id) !== '') {
+      if (targetClass && String(item.kelas_id) !== targetClass) return false;
+    }
+
+    return true;
+  });
+}
+
+/**
+ * Mencari entri kalender libur aktif yang mencakup `dateStr` (YYYY-MM-DD).
+ * @param {string} dateStr
+ * @param {string|number=} kelasId Opsional, bila ingin menyaring libur khusus kelas.
+ * @returns {Array<Object>}
+ */
+function getMatchingHolidays(dateStr, kelasId) {
+  if (!isValidIsoDate(dateStr)) return [];
+  const items = (typeof HC_STATE !== 'undefined' && Array.isArray(HC_STATE.items))
+    ? HC_STATE.items
+    : [];
+
+  const targetClass = kelasId !== undefined && kelasId !== null && String(kelasId) !== ''
+    ? String(kelasId)
+    : '';
+
+  return items.filter(function(item) {
+    if (!item || item.aktif === false || String(item.aktif).toLowerCase() === 'false') {
+      return false;
+    }
+
+    const start = String(item.tanggal_mulai || '').trim();
+    const end = String(item.tanggal_selesai || start).trim();
+    if (!isValidIsoDate(start) || !isValidIsoDate(end)) return false;
+
+    if (dateStr < start || dateStr > end) return false;
+
+    // Jika item memiliki kelas_id spesifik, cocokkan bila targetClass diketahui.
+    if (item.kelas_id !== undefined && item.kelas_id !== null && String(item.kelas_id) !== '') {
+      if (targetClass && String(item.kelas_id) !== targetClass) return false;
+    }
+
+    return true;
+  });
+}
+
+function formatHolidayWarningText(dateStr, holidays) {
+  const names = holidays
+    .map(function(h) {
+      const label = h.nama_libur || h.kategori || 'Libur';
+      const scope = h.kelas_nama ? ` (${h.kelas_nama})` : '';
+      return `${label}${scope}`;
+    })
+    .filter(Boolean);
+
+  const summary = names.length ? names.join(', ') : 'Hari libur terdaftar';
+  return `Peringatan lunak: Tanggal ${dateStr} tercatat sebagai hari libur (${summary}). Absensi tetap bisa diproses—pastikan memang ada kegiatan.`;
+}
+
 function hcDelete(id) {
   if (!confirm('Hapus data kalender libur ini?')) return;
   google.script.run
@@ -6959,4 +7185,53 @@ function hcDelete(id) {
       hcAlert(false, err && err.message ? err.message : 'Gagal menghapus.');
     })
     .deleteHolidayCalendar(hcGetToken(), id);
+}
+
+const HOLIDAY_TOAST_CACHE = {
+  m9: '',
+  m10: ''
+};
+
+function syncHolidaySoftWarning(options) {
+  const {
+    scope,          // 'm9' | 'm10'
+    dateStr,        // 'YYYY-MM-DD'
+    kelasId,        // opsional
+    containerId,    // ID elemen notice di dekat kontrol tanggal
+    toastOnce = true
+  } = options;
+
+  const box = document.getElementById(containerId);
+  const holidays = getMatchingHolidays(dateStr, kelasId);
+
+  if (!holidays.length) {
+    if (box) {
+      box.innerHTML = '';
+      box.hidden = true;
+    }
+    HOLIDAY_TOAST_CACHE[scope] = '';
+    return [];
+  }
+
+  const text = formatHolidayWarningText(dateStr, holidays);
+
+  if (box) {
+    box.hidden = false;
+    box.innerHTML = `
+      <div class="soft-warning-box" role="status" style="display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:8px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:13px;margin-top:8px;">
+        <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+        <span>${escapeHtml(text)}</span>
+      </div>
+    `;
+  }
+
+  const cacheKey = `${dateStr}|${kelasId || ''}`;
+  if (toastOnce && HOLIDAY_TOAST_CACHE[scope] !== cacheKey) {
+    HOLIDAY_TOAST_CACHE[scope] = cacheKey;
+    if (typeof showToast === 'function') {
+      showToast(`Tanggal ${dateStr} masuk kalender libur (peringatan lunak).`, 'warning');
+    }
+  }
+
+  return holidays;
 }
