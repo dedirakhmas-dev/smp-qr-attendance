@@ -14,6 +14,33 @@ function initApp() {
     .getBootstrapState();
 }
 
+function m9BindOnlineResume_() {
+  if (window.__M9_ONLINE_BOUND__) return;
+  window.__M9_ONLINE_BOUND__ = true;
+
+  window.addEventListener('online', function() {
+    if (typeof m9ClearRetryTimer_ === 'function') {
+      m9ClearRetryTimer_();
+    }
+
+    if (typeof M9_STATE !== 'undefined' && Array.isArray(M9_STATE.queue) && M9_STATE.queue.length > 0) {
+      if (typeof showToast === 'function') {
+        showToast('Koneksi kembali. Melanjutkan antrean scan QR...', 'info');
+      }
+      if (typeof m9DrainQueue_ === 'function') {
+        m9DrainQueue_();
+      }
+    } else if (typeof M9_STATE !== 'undefined' && Array.isArray(M9_STATE.failedQueue) && M9_STATE.failedQueue.length > 0) {
+      if (typeof m9RenderFailedQueuePanel_ === 'function') {
+        m9RenderFailedQueuePanel_();
+      }
+    }
+  });
+}
+
+// Panggil di initApp() atau DOMContentLoaded:
+m9BindOnlineResume_();
+
 function handleBootstrap(response) {
   if (!response || !response.success) {
     showFatalError(
@@ -3401,6 +3428,233 @@ function m8DeleteSchedule(id) {
     .deleteAttendanceSchedule(m8GetSessionToken(), id);
 }
 
+/* =========================================
+   M9 - OFFLINE / RETRY QUEUE CONFIG
+========================================= */
+
+const M9_QUEUE_CONFIG = {
+  STORAGE_KEY: 'SMPQR_M9_QUEUE_V1',
+  MAX_RETRIES: 3,
+  BASE_BACKOFF_MS: 1200,
+  MAX_BACKOFF_MS: 8000,
+  MAX_FAILED_ITEMS: 100
+};
+
+Object.assign(M9_STATE, {
+  queue: [],
+  failedQueue: [],
+  draining: false,
+  retryTimer: null,
+  seenInSession: new Set(),
+  pendingCount: 0,
+  currentDate: ''
+});
+
+function m9GetQueueStorageKey_() {
+  const token = m9GetToken();
+  const suffix = token ? token.slice(-12) : 'guest';
+  return `${M9_QUEUE_CONFIG.STORAGE_KEY}_${suffix}`;
+}
+
+function m9SaveQueueStorage_() {
+  try {
+    const payload = {
+      queue: Array.isArray(M9_STATE.queue) ? M9_STATE.queue : [],
+      failed: Array.isArray(M9_STATE.failedQueue) ? M9_STATE.failedQueue : []
+    };
+    localStorage.setItem(m9GetQueueStorageKey_(), JSON.stringify(payload));
+  } catch (err) {
+    console.warn('[M9 QUEUE] Gagal menyimpan ke localStorage:', err);
+  }
+}
+
+function m9LoadQueueStorage_() {
+  M9_STATE.queue = [];
+  M9_STATE.failedQueue = [];
+
+  try {
+    const raw = localStorage.getItem(m9GetQueueStorageKey_());
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed.queue)) {
+      M9_STATE.queue = parsed.queue.filter(function(j) {
+        return j && j.payload && j.scheduleId;
+      });
+    }
+    if (Array.isArray(parsed.failed)) {
+      M9_STATE.failedQueue = parsed.failed.filter(function(j) {
+        return j && j.payload && j.scheduleId;
+      });
+    }
+  } catch (err) {
+    console.warn('[M9 QUEUE] Gagal membaca localStorage:', err);
+  }
+}
+
+function m9ClearRetryTimer_() {
+  if (M9_STATE.retryTimer) {
+    clearTimeout(M9_STATE.retryTimer);
+    M9_STATE.retryTimer = null;
+  }
+}
+
+function m9CalcBackoffMs_(attempt) {
+  const exp = Math.pow(2, Math.max(0, attempt - 1));
+  const jitter = Math.floor(Math.random() * 350);
+  return Math.min(
+    M9_QUEUE_CONFIG.MAX_BACKOFF_MS,
+    M9_QUEUE_CONFIG.BASE_BACKOFF_MS * exp + jitter
+  );
+}
+
+function m9UpdateQueueBadge_() {
+  const el = document.getElementById('m9ScheduleInfo');
+  if (!el) return;
+
+  const selected = M9_STATE.schedules.find(function(item) {
+    return String(item.id) === String(M9_STATE.selectedSchedule);
+  });
+
+  const base = selected
+    ? (
+        selected.jenis_nama + ' • ' +
+        selected.jam_mulai + ' sampai ' +
+        selected.jam_selesai +
+        ' • Toleransi ' + selected.toleransi_menit + ' menit'
+      )
+    : 'Pilih sesi absensi sebelum memulai scanner.';
+
+  const pending = (M9_STATE.queue ? M9_STATE.queue.length : 0) + (M9_STATE.draining ? 1 : 0);
+  const failed = M9_STATE.failedQueue ? M9_STATE.failedQueue.length : 0;
+  M9_STATE.pendingCount = pending;
+
+  const parts = [base];
+  if (pending > 0) parts.push('Antrean kirim: ' + pending);
+  if (failed > 0) parts.push('Gagal kirim: ' + failed);
+  el.textContent = parts.join(' • ');
+}
+
+function m9RenderFailedQueuePanel_() {
+  const wrap = document.getElementById('m9FailedQueueWrap');
+  if (!wrap) return;
+
+  const failed = M9_STATE.failedQueue || [];
+  const pending = (M9_STATE.queue ? M9_STATE.queue.length : 0) + (M9_STATE.draining ? 1 : 0);
+
+  if (!failed.length && pending === 0) {
+    wrap.hidden = true;
+    wrap.innerHTML = '';
+    return;
+  }
+
+  const rowsHtml = failed.slice(0, 6).map(function(job) {
+    const jam = escapeHtml((job.scanMeta && job.scanMeta.time) || '--:--:--');
+    const errTxt = escapeHtml(job.lastError || 'Koneksi terputus');
+    const retries = Number(job.attempts || 0);
+    return `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:#fff;border:1px solid #fecaca;font-size:12px;">
+        <div style="min-width:0;">
+          <strong style="color:#991b1b;">${jam}</strong>
+          <span style="color:#64748b;"> • percobaan ${retries}/${M9_QUEUE_CONFIG.MAX_RETRIES}</span>
+          <div style="color:#7f1d1d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${errTxt}</div>
+        </div>
+        <button type="button" class="m9-btn-secondary" style="padding:4px 8px;font-size:11px;white-space:nowrap;"
+          data-m9-retry-id="${escapeHtml(job.jobId)}">
+          Ulangi
+        </button>
+      </div>
+    `;
+  }).join('');
+
+  wrap.hidden = false;
+  wrap.innerHTML = `
+    <div style="margin-top:12px;padding:10px 12px;border-radius:10px;border:1px solid #fca5a5;background:#fef2f2;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:${failed.length ? '8px' : '0'};">
+        <strong style="font-size:12px;color:#991b1b;">
+          <i class="bi bi-exclamation-octagon-fill"></i>
+          ${failed.length} Gagal Kirim${pending > 0 ? ' • ' + pending + ' Menunggu Sinkron' : ''}
+        </strong>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="m9-btn-primary" style="padding:4px 10px;font-size:12px;" id="m9RetryAllBtn">
+            <i class="bi bi-arrow-repeat"></i> Proses Ulang
+          </button>
+          <button type="button" class="m9-btn-secondary" style="padding:4px 10px;font-size:12px;" id="m9ClearFailedBtn">
+            Bersihkan
+          </button>
+        </div>
+      </div>
+      ${rowsHtml}
+      ${failed.length > 6 ? `<div style="font-size:11px;color:#991b1b;margin-top:6px;">+${failed.length - 6} item gagal lainnya</div>` : ''}
+    </div>
+  `;
+
+  if (!wrap.dataset.m9QueueDelegated) {
+    wrap.dataset.m9QueueDelegated = '1';
+    wrap.addEventListener('click', function(ev) {
+      if (ev.target.closest('#m9RetryAllBtn')) {
+        m9RetryFailedQueue();
+        return;
+      }
+      if (ev.target.closest('#m9ClearFailedBtn')) {
+        M9_STATE.failedQueue = [];
+        m9SaveQueueStorage_();
+        m9UpdateQueueBadge_();
+        m9RenderFailedQueuePanel_();
+        return;
+      }
+      const singleBtn = ev.target.closest('[data-m9-retry-id]');
+      if (singleBtn) {
+        m9RetryFailedJob(singleBtn.dataset.m9RetryId || '');
+      }
+    });
+  }
+}
+
+function m9RetryFailedJob(jobId) {
+  const idx = (M9_STATE.failedQueue || []).findIndex(function(j) {
+    return String(j.jobId) === String(jobId);
+  });
+  if (idx === -1) return;
+
+  const job = M9_STATE.failedQueue.splice(idx, 1)[0];
+  job.attempts = 0;
+  job.lastError = '';
+  job.token = m9GetToken() || job.token;
+  M9_STATE.queue.unshift(job);
+
+  m9SaveQueueStorage_();
+  m9UpdateQueueBadge_();
+  m9RenderFailedQueuePanel_();
+  m9DrainQueue_();
+}
+
+function m9RetryFailedQueue() {
+  if (!M9_STATE.failedQueue || !M9_STATE.failedQueue.length) return;
+
+  const token = m9GetToken();
+  const moved = M9_STATE.failedQueue.splice(0, M9_STATE.failedQueue.length).map(function(job) {
+    job.attempts = 0;
+    job.lastError = '';
+    job.token = token || job.token;
+    return job;
+  });
+
+  M9_STATE.queue = moved.concat(M9_STATE.queue || []);
+  m9SaveQueueStorage_();
+  m9UpdateQueueBadge_();
+  m9RenderFailedQueuePanel_();
+  m9DrainQueue_();
+}
+
+function m9MoveToFailedQueue_(job, errorMsg) {
+  job.lastError = errorMsg || 'Gagal mengirim ke server.';
+  M9_STATE.failedQueue.unshift(job);
+  if (M9_STATE.failedQueue.length > M9_QUEUE_CONFIG.MAX_FAILED_ITEMS) {
+    M9_STATE.failedQueue = M9_STATE.failedQueue.slice(0, M9_QUEUE_CONFIG.MAX_FAILED_ITEMS);
+  }
+  m9SaveQueueStorage_();
+  m9RenderFailedQueuePanel_();
+}
 
 /* =========================================
    M9 - QR SCANNER FRONTEND
@@ -3486,6 +3740,7 @@ function renderScannerPage() {
     return;
   }
 
+  m9ClearRetryTimer_();
   M9_STATE.scanner = null;
   M9_STATE.scanning = false;
   M9_STATE.processing = false;
@@ -3494,9 +3749,11 @@ function renderScannerPage() {
   M9_STATE.selectedSchedule = '';
   M9_STATE.lastResult = null;
   M9_STATE.currentDate = '';
-  M9_STATE.queue = [];
   M9_STATE.draining = false;
-  M9_STATE.pendingCount = 0;
+
+  m9LoadQueueStorage_();
+  M9_STATE.pendingCount = M9_STATE.queue.length;
+
   if (typeof HOLIDAY_TOAST_CACHE !== 'undefined') {
     HOLIDAY_TOAST_CACHE.m9 = '';
   }
@@ -3611,6 +3868,8 @@ function renderScannerPage() {
             <span>Hasil pemindaian akan muncul di bagian ini.</span>
           </div>
 
+          <div id="m9FailedQueueWrap" hidden></div>
+
           <div class="m9-recent-heading">
             <h3>Scan Terbaru</h3>
             <button type="button" id="m9ReloadRecent">
@@ -3646,9 +3905,11 @@ function renderScannerPage() {
       M9_STATE.selectedSchedule = this.value;
       M9_STATE.seenInSession = new Set();
       m9RenderScheduleInfo();
+      m9UpdateQueueBadge_();
       m9SyncHolidayWarning_();
     });
 
+  m9RenderFailedQueuePanel_();
   m9LoadData();
 }
 
@@ -3907,9 +4168,10 @@ function m9StartScanner() {
 function m9StopScanner() {
   const scanner = M9_STATE.scanner;
 
-  // Kosongkan antrean scan yang belum sempat dikirim saat scanner dihentikan
-  M9_STATE.queue = [];
-  M9_STATE.pendingCount = 0;
+  // Pertahankan antrean & failedQueue di memori/localStorage agar bisa diproses ulang
+  m9ClearRetryTimer_();
+  m9UpdateQueueBadge_();
+  m9RenderFailedQueuePanel_();
 
   if (!scanner) {
     m9ResetCameraUI();
@@ -4044,16 +4306,20 @@ function m9OnQrDecoded(decodedText) {
   M9_STATE.seenInSession.add(sessionKey);
 
   M9_STATE.queue.push({
+    jobId: 'm9_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
     token: m9GetToken(),
     payload: payload,
     scheduleId: M9_STATE.selectedSchedule,
     sessionKey: sessionKey,
     scanMeta: clock,
+    attempts: 0,
+    lastError: '',
     startedAt: performance.now()
   });
 
-  M9_STATE.pendingCount = M9_STATE.queue.length;
+  m9SaveQueueStorage_();
   m9UpdateQueueBadge_();
+  m9RenderFailedQueuePanel_();
   m9PlayBeep(true);
 
   const result = document.getElementById('m9Result');
@@ -4075,16 +4341,25 @@ function m9OnQrDecoded(decodedText) {
 
 function m9DrainQueue_() {
   if (M9_STATE.draining || !M9_STATE.queue.length) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    m9UpdateQueueBadge_();
+    m9RenderFailedQueuePanel_();
+    return;
+  }
+
+  m9ClearRetryTimer_();
   M9_STATE.draining = true;
 
   const job = M9_STATE.queue.shift();
-  M9_STATE.pendingCount = M9_STATE.queue.length + 1;
+  job.attempts = Number(job.attempts || 0) + 1;
+  m9SaveQueueStorage_();
   m9UpdateQueueBadge_();
 
-  function finishJob() {
+  function finishSuccessOrReject() {
     M9_STATE.draining = false;
-    M9_STATE.pendingCount = M9_STATE.queue.length;
+    m9SaveQueueStorage_();
     m9UpdateQueueBadge_();
+    m9RenderFailedQueuePanel_();
 
     if (M9_STATE.queue.length > 0) {
       m9DrainQueue_();
@@ -4092,6 +4367,8 @@ function m9DrainQueue_() {
   }
 
   console.info('[M9 SCAN] Mengirim ke server:', {
+    jobId: job.jobId,
+    attempt: job.attempts,
     schedule_id: job.scheduleId,
     time: job.scanMeta.time
   });
@@ -4101,13 +4378,25 @@ function m9DrainQueue_() {
       const duration = Math.round(performance.now() - job.startedAt);
       console.info('[M9 SCAN PERFORMANCE]', {
         status: response && response.success ? 'SUCCESS' : 'REJECTED',
+        attempt: job.attempts,
         duration_ms: duration,
         response: response
       });
 
       if (!response) {
+        if (job.attempts < M9_QUEUE_CONFIG.MAX_RETRIES) {
+          M9_STATE.queue.unshift(job);
+          M9_STATE.draining = false;
+          m9SaveQueueStorage_();
+          m9UpdateQueueBadge_();
+          const waitMs = m9CalcBackoffMs_(job.attempts);
+          m9ShowResult(false, `Respons kosong. Retry ${job.attempts}/${M9_QUEUE_CONFIG.MAX_RETRIES} dalam ${Math.round(waitMs / 1000)} dtk...`, null);
+          M9_STATE.retryTimer = setTimeout(m9DrainQueue_, waitMs);
+          return;
+        }
         M9_STATE.seenInSession.delete(job.sessionKey);
-        m9ShowResult(false, 'Server tidak memberikan respons.', null);
+        m9MoveToFailedQueue_(job, 'Server tidak memberikan respons.');
+        m9ShowResult(false, 'Server tidak memberikan respons. Masuk daftar gagal kirim.', null);
       } else if (response.success) {
         m9ShowResult(true, response.message, response.attendance);
         if (response.attendance) {
@@ -4122,16 +4411,30 @@ function m9DrainQueue_() {
         m9ShowResult(false, response.message, response.attendance || null);
       }
 
-      finishJob();
+      finishSuccessOrReject();
     })
     .withFailureHandler(function(error) {
-      console.error('[M9 SCAN ERROR]', error);
+      const errMsg = (error && error.message) ? error.message : 'Gagal menghubungi server.';
+      console.error('[M9 SCAN ERROR]', { jobId: job.jobId, attempt: job.attempts, error: errMsg });
+
+      if (job.attempts < M9_QUEUE_CONFIG.MAX_RETRIES) {
+        M9_STATE.queue.unshift(job);
+        M9_STATE.draining = false;
+        m9SaveQueueStorage_();
+        m9UpdateQueueBadge_();
+        const waitMs = m9CalcBackoffMs_(job.attempts);
+        m9ShowResult(false, `Koneksi bermasalah. Retry ${job.attempts}/${M9_QUEUE_CONFIG.MAX_RETRIES} dalam ${Math.round(waitMs / 1000)} dtk...`, null);
+        M9_STATE.retryTimer = setTimeout(m9DrainQueue_, waitMs);
+        return;
+      }
+
       M9_STATE.seenInSession.delete(job.sessionKey);
-      m9ShowResult(false, error && error.message ? error.message : 'Gagal menghubungi server.', null);
-      finishJob();
+      m9MoveToFailedQueue_(job, errMsg);
+      m9ShowResult(false, errMsg + ' (Masuk daftar gagal kirim, bisa diproses ulang).', null);
+      finishSuccessOrReject();
     })
     .recordQrAttendance(
-      job.token,
+      job.token || m9GetToken(),
       job.payload,
       job.scheduleId,
       job.scanMeta
