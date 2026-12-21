@@ -3005,18 +3005,32 @@ function m8RenderTypes() {
           <p>${escapeHtml(item.keterangan || 'Tidak ada keterangan.')}</p>
         </div>
         <div class="m8-type-actions">
-          <button class="m8-icon-btn" title="Edit"
-            onclick="m8EditType('${escapeHtml(item.id)}')">
+          <button type="button" class="m8-icon-btn" title="Edit"
+            data-m8-type-action="edit" data-id="${escapeHtml(item.id)}">
             <i class="bi bi-pencil"></i>
           </button>
-          <button class="m8-icon-btn m8-danger" title="Hapus"
-            onclick="m8DeleteType('${escapeHtml(item.id)}')">
+          <button type="button" class="m8-icon-btn m8-danger" title="Hapus"
+            data-m8-type-action="delete" data-id="${escapeHtml(item.id)}">
             <i class="bi bi-trash"></i>
           </button>
         </div>
       </div>
     `;
   }).join('');
+
+  if (!target.dataset.m8TypeDelegated) {
+    target.dataset.m8TypeDelegated = '1';
+    target.addEventListener('click', function(ev) {
+      const btn = ev.target.closest('[data-m8-type-action]');
+      if (!btn) return;
+      const id = btn.dataset.id || '';
+      if (btn.dataset.m8TypeAction === 'edit') {
+        m8EditType(id);
+      } else if (btn.dataset.m8TypeAction === 'delete') {
+        m8DeleteType(id);
+      }
+    });
+  }
 }
 
 function m8ApplyFilter(value) {
@@ -3069,12 +3083,12 @@ function m8RenderSchedules() {
               </span>
             </div>
             <div class="m8-schedule-actions">
-              <button class="m8-icon-btn" title="Edit jadwal"
-                onclick="m8EditSchedule('${escapeHtml(item.id)}')">
+              <button type="button" class="m8-icon-btn" title="Edit jadwal"
+                data-m8-sched-action="edit" data-id="${escapeHtml(item.id)}">
                 <i class="bi bi-pencil"></i>
               </button>
-              <button class="m8-icon-btn m8-danger" title="Hapus jadwal"
-                onclick="m8DeleteSchedule('${escapeHtml(item.id)}')">
+              <button type="button" class="m8-icon-btn m8-danger" title="Hapus jadwal"
+                data-m8-sched-action="delete" data-id="${escapeHtml(item.id)}">
                 <i class="bi bi-trash"></i>
               </button>
             </div>
@@ -3083,6 +3097,20 @@ function m8RenderSchedules() {
       }).join('')}
     </div>
   `;
+
+  if (!target.dataset.m8SchedDelegated) {
+    target.dataset.m8SchedDelegated = '1';
+    target.addEventListener('click', function(ev) {
+      const btn = ev.target.closest('[data-m8-sched-action]');
+      if (!btn) return;
+      const id = btn.dataset.id || '';
+      if (btn.dataset.m8SchedAction === 'edit') {
+        m8EditSchedule(id);
+      } else if (btn.dataset.m8SchedAction === 'delete') {
+        m8DeleteSchedule(id);
+      }
+    });
+  }
 }
 
 /* =========================================
@@ -5808,10 +5836,19 @@ function m11RenderTable() {
         <td>${s.streakAlpa} hari</td>
         <td><span class="m11-badge ${escapeHtml(s.riskLevel)}">${escapeHtml(s.riskLevel.toUpperCase())}</span></td>
         <td>${escapeHtml(s.followupStatus || 'Belum Ditangani')}</td>
-        <td><button type="button" class="m11-btn m11-btn-light" onclick="m11OpenDetail('${escapeHtml(s.id)}')">Detail &amp; Catatan</button></td>
+        <td><button type="button" class="m11-btn m11-btn-light" data-m11-action="detail" data-id="${escapeHtml(s.id)}">Detail &amp; Catatan</button></td>
       </tr>
     `;
   }).join('');
+
+  if (!tbody.dataset.m11Delegated) {
+    tbody.dataset.m11Delegated = '1';
+    tbody.addEventListener('click', function(ev) {
+      const btn = ev.target.closest('[data-m11-action="detail"]');
+      if (!btn) return;
+      m11OpenDetail(btn.dataset.id || '');
+    });
+  }
 }
 
 function m11OpenDetail(studentId) {
@@ -6812,8 +6849,8 @@ function hcRenderTable() {
 
     const actions = isAdmin
       ? `<td>
-           <button type="button" class="m10-action-btn" onclick="hcEdit('${escapeHtml(it.id)}')">Edit</button>
-           <button type="button" class="m10-action-btn" style="color:#b91c1c;" onclick="hcDelete('${escapeHtml(it.id)}')">Hapus</button>
+           <button type="button" class="m10-action-btn" data-hc-action="edit" data-id="${escapeHtml(it.id)}">Edit</button>
+           <button type="button" class="m10-action-btn" style="color:#b91c1c;" data-hc-action="delete" data-id="${escapeHtml(it.id)}">Hapus</button>
          </td>`
       : '';
 
@@ -6829,6 +6866,20 @@ function hcRenderTable() {
       </tr>
     `;
   }).join('');
+
+  if (!tbody.dataset.hcDelegated) {
+    tbody.dataset.hcDelegated = '1';
+    tbody.addEventListener('click', function(ev) {
+      const btn = ev.target.closest('[data-hc-action]');
+      if (!btn) return;
+      const id = btn.dataset.id || '';
+      if (btn.dataset.hcAction === 'edit') {
+        hcEdit(id);
+      } else if (btn.dataset.hcAction === 'delete') {
+        hcDelete(id);
+      }
+    });
+  }
 }
 
 function hcEdit(id) {
