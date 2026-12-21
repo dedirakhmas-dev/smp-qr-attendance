@@ -147,8 +147,6 @@ function submitActivation(event) {
   event.preventDefault();
 
   const form = document.getElementById('activationForm');
-  const button = document.getElementById('btnActivate');
-
   if (!form) {
     console.error('Form aktivasi tidak ditemukan.');
     return;
@@ -161,59 +159,58 @@ function submitActivation(event) {
   };
 
   if (!data.npsn || !data.schoolName || !data.licenseKey) {
+    showActivationMessage('Semua data aktivasi wajib diisi.', true);
     showToast('Semua data aktivasi wajib diisi.', 'error');
     return;
   }
 
-  button.disabled = true;
-  button.innerHTML = 'Memvalidasi lisensi...';
+  showActivationMessage('', false);
+  setActivationBusy(true);
 
   google.script.run
     .withSuccessHandler(function(response) {
-      button.disabled = false;
-      button.innerHTML = 'Aktivasi Sekarang';
+      setActivationBusy(false);
 
       if (!response) {
+        showActivationMessage('Server tidak memberikan respons.', true);
         showToast('Server tidak memberikan respons.', 'error');
         return;
       }
 
       if (response.success) {
+        showActivationMessage('Lisensi valid. Menyiapkan tampilan...', false);
         showActivationSuccess(response.school);
       } else {
-        showToast(response.message || 'Aktivasi gagal.', 'error');
+        const msg = response.message || 'Aktivasi gagal.';
+        showActivationMessage(msg, true);
+        showToast(msg, 'error');
       }
     })
     .withFailureHandler(function(error) {
-      button.disabled = false;
-      button.innerHTML = 'Aktivasi Sekarang';
-
+      setActivationBusy(false);
       console.error('Activation error:', error);
 
-      showToast(
-        error.message || 'Terjadi kesalahan pada server.',
-        'error'
-      );
+      const msg = error?.message || 'Terjadi kesalahan pada server.';
+      showActivationMessage(msg, true);
+      showToast(msg, 'error');
     })
     .activateSchool(data);
 }
 
 function setActivationBusy(busy) {
-  APP.busy = busy;
+  APP.busy = Boolean(busy);
 
-  const button = document.getElementById('activateButton');
-
+  const button = document.getElementById('btnActivate');
   if (!button) return;
 
-  button.disabled = busy;
-  button.innerHTML = busy
+  button.disabled = APP.busy;
+  button.innerHTML = APP.busy
     ? '<span class="spinner-border spinner-border-sm me-2"></span>Memvalidasi lisensi...'
     : '<i class="bi bi-shield-check me-2"></i>Aktivasi Aplikasi';
 }
 
 function showActivationMessage(message, error) {
   const target = document.getElementById('activationMessage');
-
   if (!target) return;
 
   target.innerHTML = `
