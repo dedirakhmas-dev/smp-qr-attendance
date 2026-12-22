@@ -3577,8 +3577,8 @@ function m9UpdateQueueBadge_() {
       )
     : 'Pilih sesi absensi sebelum memulai scanner.';
 
-  const pending = (M9_STATE.queue ? M9_STATE.queue.length : 0) + (M9_STATE.draining ? 1 : 0);
-  const failed = M9_STATE.failedQueue ? M9_STATE.failedQueue.length : 0;
+  const pending = (Array.isArray(M9_STATE.queue) ? M9_STATE.queue.length : 0) + (M9_STATE.draining ? 1 : 0);
+  const failed = Array.isArray(M9_STATE.failedQueue) ? M9_STATE.failedQueue.length : 0;
   M9_STATE.pendingCount = pending;
 
   const parts = [base];
@@ -3932,7 +3932,7 @@ function renderScannerPage() {
     .addEventListener('click', m9LoadData);
 
   document.getElementById('m9ReloadRecent')
-    .addEventListener('click', m9LoadRecent);
+    .addEventListener('click', function() { m9LoadRecent(false); });
 
   document.getElementById('m9Start')
     .addEventListener('click', m9StartScanner);
@@ -3982,20 +3982,21 @@ function m9LoadData() {
         return;
       }
 
+      M9_STATE.currentDate = response.date || '';
       M9_STATE.schedules = response.schedules || [];
       M9_STATE.recent = response.recent || [];
 
-      document.getElementById('m9Date').textContent =
-        m9FormatDate(response.date);
-
-      document.getElementById('m9Time').textContent =
-        response.time || '--:--:--';
+      const dateEl = document.getElementById('m9Date');
+      const timeEl = document.getElementById('m9Time');
+      if (dateEl) dateEl.textContent = m9FormatDate(response.date);
+      if (timeEl) timeEl.textContent = response.time || '--:--:--';
 
       if (typeof hcCheckHolidayForPage === 'function') {
         hcCheckHolidayForPage('m9HolidayBanner', response.date || '', '');
       }
 
       m9RenderSchedules();
+      m9UpdateQueueBadge_();
       m9RenderRecent();
     })
     .withFailureHandler(function(error) {
@@ -4278,26 +4279,6 @@ function m9GetLocalClock_() {
   };
 }
 
-function m9UpdateQueueBadge_() {
-  const el = document.getElementById('m9ScheduleInfo');
-  if (!el) return;
-
-  const selected = M9_STATE.schedules.find(function(item) {
-    return String(item.id) === String(M9_STATE.selectedSchedule);
-  });
-  if (!selected) return;
-
-  const base =
-    selected.jenis_nama + ' • ' +
-    selected.jam_mulai + ' sampai ' +
-    selected.jam_selesai +
-    ' • Toleransi ' + selected.toleransi_menit + ' menit';
-
-  el.textContent = M9_STATE.pendingCount > 0
-    ? base + ' • Antrean sinkronisasi: ' + M9_STATE.pendingCount
-    : base;
-}
-
 function m9OnQrDecoded(decodedText) {
   if (!M9_STATE.scanning || M9_STATE.processing) return;
   if (!M9_STATE.selectedSchedule) return;
@@ -4388,6 +4369,8 @@ function m9DrainQueue_() {
   m9SaveQueueStorage_();
   m9UpdateQueueBadge_();
 
+  let shouldSyncRecent = false;
+
   function finishSuccessOrReject() {
     M9_STATE.draining = false;
     m9SaveQueueStorage_();
@@ -4396,52 +4379,64 @@ function m9DrainQueue_() {
 
     if (M9_STATE.queue.length > 0) {
       m9DrainQueue_();
+    } else if (shouldSyncRecent) {
+      shouldSyncRecent = false;
+      m9LoadRecent(true);
     }
   }
 
-  console.info('[M9 SCAN] Mengirim ke server:', {
-    jobId: job.jobId,
-    attempt: job.attempts,
-    schedule_id: job.scheduleId,
-    time: job.scanMeta.time
-  });
-
   google.script.run
     .withSuccessHandler(function(response) {
-      const duration = Math.round(performance.now() - job.startedAt);
-      console.info('[M9 SCAN PERFORMANCE]', {
-        status: response && response.success ? 'SUCCESS' : 'REJECTED',
-        attempt: job.attempts,
-        duration_ms: duration,
-        response: response
-      });
-
-      if (!response) {
-        if (job.attempts < M9_QUEUE_CONFIG.MAX_RETRIES) {
-          M9_STATE.queue.unshift(job);
-          M9_STATE.draining = false;
-          m9SaveQueueStorage_();
-          m9UpdateQueueBadge_();
-          const waitMs = m9CalcBackoffMs_(job.attempts);
-          m9ShowResult(false, `Respons kosong. Retry ${job.attempts}/${M9_QUEUE_CONFIG.MAX_RETRIES} dalam ${Math.round(waitMs / 1000)} dtk...`, null);
-          M9_STATE.retryTimer = setTimeout(m9DrainQueue_, waitMs);
-          return;
-        }
-        M9_STATE.seenInSession.delete(job.sessionKey);
-        m9MoveToFailedQueue_(job, 'Server tidak memberikan respons.');
-        m9ShowResult(false, 'Server tidak memberikan respons. Masuk daftar gagal kirim.', null);
-      } else if (response.success) {
-        m9ShowResult(true, response.message, response.attendance);
-        if (response.attendance) {
-          M9_STATE.recent.unshift(response.attendance);
-          M9_STATE.recent = M9_STATE.recent.slice(0, M9_SCAN_CONFIG.MAX_RECENT);
-          m9RenderRecent();
-        }
-      } else {
-        if (!response.duplicate) {
+      try {
+        if (!response) {
+          if (job.attempts < M9_QUEUE_CONFIG.MAX_RETRIES) {
+            M9_STATE.queue.unshift(job);
+            M9_STATE.draining = false;
+            m9SaveQueueStorage_();
+            m9UpdateQueueBadge_();
+            const waitMs = m9CalcBackoffMs_(job.attempts);
+            m9ShowResult(false, `Respons kosong. Retry ${job.attempts}/${M9_QUEUE_CONFIG.MAX_RETRIES} dalam ${Math.round(waitMs / 1000)} dtk...`, null);
+            M9_STATE.retryTimer = setTimeout(m9DrainQueue_, waitMs);
+            return;
+          }
           M9_STATE.seenInSession.delete(job.sessionKey);
+          m9MoveToFailedQueue_(job, 'Server tidak memberikan respons.');
+          m9ShowResult(false, 'Server tidak memberikan respons. Masuk daftar gagal kirim.', null);
+        } else if (response.success) {
+          const attendance = response.attendance || response.row || response.data || null;
+          M9_STATE.lastResult = attendance;
+          m9ShowResult(true, response.message || 'Absensi tersimpan.', attendance);
+
+          if (attendance && typeof attendance === 'object') {
+            const normalized = Object.assign({}, attendance, {
+              nama: attendance.nama || attendance.nama_siswa || 'Siswa',
+              kelas: attendance.kelas || attendance.nama_kelas || '-',
+              sesi: attendance.sesi || attendance.nama_pengaturan || '-',
+              jam: attendance.jam || attendance.waktu || attendance.jam_scan || (job.scanMeta && job.scanMeta.time) || '-',
+              status: attendance.status || 'Hadir'
+            });
+            M9_STATE.recent = [normalized].concat(
+              (M9_STATE.recent || []).filter(function(it) {
+                return !(it && it.id && normalized.id && String(it.id) === String(normalized.id));
+              })
+            ).slice(0, M9_SCAN_CONFIG.MAX_RECENT);
+            m9RenderRecent();
+          }
+          shouldSyncRecent = true;
+        } else {
+          if (!response.duplicate) {
+            M9_STATE.seenInSession.delete(job.sessionKey);
+          }
+          const fallbackAtt = response.attendance || response.row || null;
+          m9ShowResult(false, response.message || 'Pemindaian ditolak.', fallbackAtt);
+          if (response.duplicate) {
+            shouldSyncRecent = true;
+          }
         }
-        m9ShowResult(false, response.message, response.attendance || null);
+      } catch (err) {
+        console.error('[M9 SCAN RENDER ERR]', err);
+        m9ShowResult(false, (err && err.message) || 'Gagal menampilkan hasil pemindaian.', null);
+        shouldSyncRecent = true;
       }
 
       finishSuccessOrReject();
@@ -4482,7 +4477,9 @@ function m9ShowResult(isSuccess, message, attendance) {
   const target = document.getElementById('m9Result');
   if (!target) return;
 
-  if (!attendance) {
+  const att = (attendance && typeof attendance === 'object') ? attendance : null;
+
+  if (!att) {
     target.className = 'm9-result-empty';
     target.innerHTML = `
       <div class="m9-result-icon" style="background:${isSuccess ? '#dcfce7' : '#fee2e2'}; color:${isSuccess ? '#166534' : '#991b1b'};">
@@ -4494,10 +4491,10 @@ function m9ShowResult(isSuccess, message, attendance) {
     return;
   }
 
-  const nama = escapeHtml(attendance.nama || 'Siswa');
-  const kelas = escapeHtml(attendance.kelas || '-');
-  const waktu = escapeHtml(m9FormatDisplayTime_(attendance.jam || attendance.waktu || attendance.jam_scan));
-  const statusRaw = String(attendance.status || '-');
+  const nama = escapeHtml(att.nama || att.nama_siswa || 'Siswa');
+  const kelas = escapeHtml(att.kelas || att.nama_kelas || '-');
+  const waktu = escapeHtml(m9FormatDisplayTime_(att.jam || att.waktu || att.jam_scan));
+  const statusRaw = String(att.status || '-');
   const status = escapeHtml(statusRaw);
   const isLate = statusRaw.toLowerCase().includes('terlambat');
 
@@ -4523,52 +4520,10 @@ function m9ShowResult(isSuccess, message, attendance) {
    RECENT LIST
 ========================================= */
 
-function m9RenderRecent() {
-  const target = document.getElementById('m9Recent');
-  if (!target) return;
-
-  if (!M9_STATE.recent.length) {
-    target.innerHTML = `
-      <div class="m9-recent-empty">
-        Belum ada absensi yang tercatat hari ini.
-      </div>
-    `;
-    return;
-  }
-
-  target.innerHTML = M9_STATE.recent.map(function(item, index) {
-    const statusClass =
-      String(item.status).toLowerCase() === 'hadir'
-        ? 'hadir'
-        : 'terlambat';
-
-    return `
-      <div class="m9-recent-item">
-        <div class="m9-recent-number">${index + 1}</div>
-
-        <div class="m9-recent-data">
-          <strong>${escapeHtml(item.nama || '-')}</strong>
-          <span>
-            ${escapeHtml(item.kelas || '-')}
-            • ${escapeHtml(item.sesi || '-')}
-          </span>
-        </div>
-
-        <div class="m9-recent-right">
-          <strong>${escapeHtml(item.jam || '-')}</strong>
-          <span class="m9-status ${statusClass}">
-            ${escapeHtml(item.status || '-')}
-          </span>
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
-function m9LoadRecent() {
+function m9LoadRecent(silent) {
   const target = document.getElementById('m9Recent');
 
-  if (target) {
+  if (!silent && target) {
     target.innerHTML = `
       <div class="m9-skeleton-row"></div>
       <div class="m9-skeleton-row"></div>
@@ -4579,17 +4534,66 @@ function m9LoadRecent() {
   google.script.run
     .withSuccessHandler(function(response) {
       if (!response || !response.success) {
-        showToast(response?.message || 'Gagal memuat riwayat.', 'error');
+        if (!silent) {
+          showToast(response?.message || 'Gagal memuat riwayat.', 'error');
+        }
         return;
       }
 
-      M9_STATE.recent = response.data || [];
+      M9_STATE.recent = response.data || response.recent || [];
       m9RenderRecent();
     })
     .withFailureHandler(function(error) {
-      showToast(error?.message || 'Kesalahan server.', 'error');
+      if (!silent) {
+        showToast(error?.message || 'Kesalahan server.', 'error');
+      }
     })
     .getRecentAttendanceScans(m9GetToken());
+}
+
+function m9RenderRecent() {
+  const container = document.getElementById('m9Recent');
+  if (!container) return;
+
+  const list = Array.isArray(M9_STATE.recent) ? M9_STATE.recent : [];
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="m9-empty">
+        <p>Belum ada data scan terbaru hari ini.</p>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = list.map(function(item, idx) {
+    const nama = escapeHtml(item.nama || item.nama_siswa || 'Siswa');
+    const kelas = escapeHtml(item.kelas || item.nama_kelas || '-');
+    const jam = escapeHtml(m9FormatDisplayTime_(item.jam || item.waktu || item.jam_scan));
+    const statusRaw = String(item.status || 'Hadir');
+    const status = escapeHtml(statusRaw);
+    const isLate = statusRaw.toLowerCase().includes('terlambat');
+
+    return `
+      <div class="m9-recent-item" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid #e2e8f0; border-radius:10px; background:#fff; margin-bottom:8px;">
+        <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+          <span style="min-width:24px; height:24px; border-radius:6px; background:#eff6ff; color:#1d4ed8; font-weight:700; font-size:12px; display:inline-flex; align-items:center; justify-content:center;">
+            ${idx + 1}
+          </span>
+          <div style="min-width:0;">
+            <div style="font-weight:700; font-size:14px; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+              ${nama}
+            </div>
+            <div style="font-size:12px; color:#64748b;">
+              Kelas: <strong>${kelas}</strong> • Waktu: <strong>${jam}</strong>
+            </div>
+          </div>
+        </div>
+        <span style="padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; background:${isLate ? '#fef3c7' : '#dcfce7'}; color:${isLate ? '#92400e' : '#166534'};">
+          ${status}
+        </span>
+      </div>
+    `;
+  }).join('');
 }
 
 /* =========================================
@@ -5225,51 +5229,6 @@ function m9FormatDisplayTime_(val) {
   }
 
   return str;
-}
-
-function m9RenderRecent() {
-  const container = document.getElementById('m9Recent');
-  if (!container) return;
-
-  const list = Array.isArray(M9_STATE.recent) ? M9_STATE.recent : [];
-  if (!list.length) {
-    container.innerHTML = `
-      <div class="m9-empty">
-        <p>Belum ada data scan terbaru hari ini.</p>
-      </div>
-    `;
-    return;
-  }
-
-  container.innerHTML = list.map(function(item, idx) {
-    const nama = escapeHtml(item.nama || 'Siswa');
-    const kelas = escapeHtml(item.kelas || '-');
-    const jam = escapeHtml(m9FormatDisplayTime_(item.jam || item.waktu || item.jam_scan));
-    const statusRaw = String(item.status || 'Hadir');
-    const status = escapeHtml(statusRaw);
-    const isLate = statusRaw.toLowerCase().includes('terlambat');
-
-    return `
-      <div class="m9-recent-item" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid #e2e8f0; border-radius:10px; background:#fff; margin-bottom:8px;">
-        <div style="display:flex; align-items:center; gap:10px; min-width:0;">
-          <span style="min-width:24px; height:24px; border-radius:6px; background:#eff6ff; color:#1d4ed8; font-weight:700; font-size:12px; display:inline-flex; align-items:center; justify-content:center;">
-            ${idx + 1}
-          </span>
-          <div style="min-width:0;">
-            <div style="font-weight:700; font-size:14px; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-              ${nama}
-            </div>
-            <div style="font-size:12px; color:#64748b;">
-              Kelas: <strong>${kelas}</strong> • Waktu: <strong>${jam}</strong>
-            </div>
-          </div>
-        </div>
-        <span style="padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; background:${isLate ? '#fef3c7' : '#dcfce7'}; color:${isLate ? '#92400e' : '#166534'};">
-          ${status}
-        </span>
-      </div>
-    `;
-  }).join('');
 }
 
 /* =========================================
