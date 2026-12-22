@@ -7698,14 +7698,50 @@ function exportM6Csv() {
 }
 
 function m6DetectDelimiter_(line) {
-  const commas = (line.match(/,/g) || []).length;
-  const semis = (line.match(/;/g) || []).length;
-  return semis > commas ? ';' : ',';
+  const candidates = [',', ';', '\t', '|'];
+  let best = ',';
+  let maxCount = -1;
+
+  candidates.forEach(function(delimiter) {
+    let count = 0;
+    let quoted = false;
+
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+
+      if (ch === '"') {
+        if (quoted && line[i + 1] === '"') {
+          i++;
+        } else {
+          quoted = !quoted;
+        }
+      } else if (ch === delimiter && !quoted) {
+        count++;
+      }
+    }
+
+    if (count > maxCount) {
+      maxCount = count;
+      best = delimiter;
+    }
+  });
+
+  return best;
 }
 
 function m6ParseCsvText_(text) {
-  const clean = String(text || '').replace(/^\uFEFF/, '');
-  const firstLine = clean.split(/\r?\n/)[0] || '';
+  const clean = String(text || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\u00A0/g, ' ');
+
+  if (!clean.trim()) return [];
+
+  const firstLine = clean
+    .split(/\r\n|\n|\r/)
+    .find(function(line) {
+      return line.trim() !== '';
+    }) || '';
+
   const delim = m6DetectDelimiter_(firstLine);
 
   const rows = [];
@@ -7733,13 +7769,17 @@ function m6ParseCsvText_(text) {
       cur = '';
     } else if (ch === '\r' && next === '\n') {
       row.push(cur.trim());
-      if (row.some(Boolean)) rows.push(row);
+      if (row.some(function(v) { return v !== ''; })) {
+        rows.push(row);
+      }
       row = [];
       cur = '';
       i++;
     } else if (ch === '\n' || ch === '\r') {
       row.push(cur.trim());
-      if (row.some(Boolean)) rows.push(row);
+      if (row.some(function(v) { return v !== ''; })) {
+        rows.push(row);
+      }
       row = [];
       cur = '';
     } else {
@@ -7749,58 +7789,112 @@ function m6ParseCsvText_(text) {
 
   if (cur.length || row.length) {
     row.push(cur.trim());
-    if (row.some(Boolean)) rows.push(row);
+    if (row.some(function(v) { return v !== ''; })) {
+      rows.push(row);
+    }
   }
 
   if (rows.length < 2) return [];
 
-  const headers = rows[0].map(function(h) {
-    return String(h || '').toLowerCase().trim().replace(/\s+/g, '_');
+  // Bersihkan kolom kosong di ujung format Markdown.
+  if (delim === '|') {
+    rows.forEach(function(r) {
+      if (r.length && r[0] === '') r.shift();
+      if (r.length && r[r.length - 1] === '') r.pop();
+    });
+  }
+
+  // Hilangkan baris pemisah Markdown: | --- | --- |
+  const dataRows = rows.filter(function(r, index) {
+    if (index === 0) return true;
+
+    return !r.every(function(cell) {
+      return /^:?-{3,}:?$/.test(String(cell).trim());
+    });
   });
 
-  return rows.slice(1).map(function(cells, idx) {
-    const obj = { _rowNumber: idx + 2 };
+  const headers = dataRows[0].map(function(h) {
+    return m6NormalizeHeaderKey_(h);
+  });
+
+  return dataRows.slice(1).map(function(cells, idx) {
+    const obj = {
+      _rowNumber: idx + 2
+    };
+
     headers.forEach(function(h, cIdx) {
-      obj[h] = cells[cIdx] !== undefined ? String(cells[cIdx]).trim() : '';
+      if (!h) return;
+
+      obj[h] = String(
+        cells[cIdx] !== undefined ? cells[cIdx] : ''
+      ).replace(/\u00A0/g, ' ').trim();
     });
+
     return obj;
   });
 }
 
 function m6NormalizeHeaderKey_(h) {
-  const map = {
-    no_induk: 'nis',
-    nis_siswa: 'nis',
-    nama_siswa: 'nama',
-    nama_lengkap: 'nama',
-    nama_lengkap_siswa: 'nama',
-    jk: 'jenis_kelamin',
-    'l/p': 'jenis_kelamin',
-    l_p: 'jenis_kelamin',
-    gender: 'jenis_kelamin',
-    kelas_id: 'kelas',
-    nama_kelas: 'kelas',
-    rombel: 'kelas',
-    tahun_ajaran: 'tahun_pelajaran',
-    tahun_pelajaran_id: 'tahun_pelajaran',
-    nama_tahun_pelajaran: 'tahun_pelajaran',
-    hp: 'no_hp',
-    no_wa: 'no_hp',
-    telepon: 'no_hp'
-  };
   const key = String(h || '')
+    .replace(/^\uFEFF/, '')
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9/]+/g, '_')
     .replace(/^_+|_+$/g, '');
+
+  const map = {
+    'no_induk': 'nis',
+    'nomor_induk': 'nis',
+    'nomor_induk_siswa': 'nis',
+    'nis_siswa': 'nis',
+
+    'nama_siswa': 'nama',
+    'nama_lengkap': 'nama',
+    'nama_lengkap_siswa': 'nama',
+
+    'jk': 'jenis_kelamin',
+    'l/p': 'jenis_kelamin',
+    'l_p': 'jenis_kelamin',
+    'gender': 'jenis_kelamin',
+
+    'kelas_id': 'kelas',
+    'nama_kelas': 'kelas',
+    'rombel': 'kelas',
+
+    'tahun_ajaran': 'tahun_pelajaran',
+    'tahun_pelajaran_id': 'tahun_pelajaran',
+    'nama_tahun_pelajaran': 'tahun_pelajaran',
+
+    'hp': 'no_hp',
+    'no_wa': 'no_hp',
+    'telepon': 'no_hp'
+  };
+
   return map[key] || key;
 }
 
 function m6NormalizeGender_(val) {
-  const v = String(val || '').trim().toUpperCase();
-  if (v === 'L' || v === 'LAKI-LAKI' || v === 'LAKI LAKI' || v === 'LK' || v === 'MALE') return 'L';
-  if (v === 'P' || v === 'PEREMPUAN' || v === 'WANITA' || v === 'PR' || v === 'FEMALE') return 'P';
-  return v;
+  const v = String(val || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, ' ');
+
+  if (['L', 'LAKI-LAKI', 'LAKI LAKI', 'LK', 'MALE'].includes(v)) {
+    return 'L';
+  }
+
+  if (['P', 'PEREMPUAN', 'WANITA', 'PR', 'FEMALE'].includes(v)) {
+    return 'P';
+  }
+
+  return '';
+}
+
+function m6NormalizeText_(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
 }
 
 function m6ResolveRefs_(rawRow) {
@@ -7816,7 +7910,7 @@ function m6ResolveRefs_(rawRow) {
 
   const genderNorm = m6NormalizeGender_(norm.jenis_kelamin);
   const classRaw = String(norm.kelas || '').trim();
-  const classRawNorm = classRaw.toLowerCase().replace(/\s+/g, ' ');
+  const classRawNorm = m6NormalizeText_(classRaw);
 
   const yearRaw = String(norm.tahun_pelajaran || '').trim();
   const matchedYear = years.find(function(y) {
@@ -7826,12 +7920,24 @@ function m6ResolveRefs_(rawRow) {
   const yearId = matchedYear ? String(matchedYear.id) : '';
 
   const matchedClass = classes.find(function(c) {
-    const sameYear = !yearId || !c.tahunPelajaranId || String(c.tahunPelajaranId) === yearId;
-    const cName = String(c.nama || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    return sameYear && (String(c.id).toLowerCase() === classRawNorm || cName === classRawNorm);
+    const classId = String(c.id || '').trim();
+    const className = m6NormalizeText_(c.nama);
+  
+    const sameYear =
+      !yearId ||
+      !c.tahunPelajaranId ||
+      String(c.tahunPelajaranId) === yearId;
+  
+    return sameYear && (
+      classId === classRaw ||
+      className === classRawNorm
+    );
   }) || classes.find(function(c) {
-    const cName = String(c.nama || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    return String(c.id).toLowerCase() === classRawNorm || cName === classRawNorm;
+    const classId = String(c.id || '').trim();
+    const className = m6NormalizeText_(c.nama);
+  
+    return classId === classRaw ||
+      className === classRawNorm;
   });
 
   return {
@@ -7924,6 +8030,10 @@ async function handleM6ImportFileChange(event) {
     if (ext === 'csv') {
       const text = await file.text();
       rawRows = m6ParseCsvText_(text);
+      console.log('CSV HEADER:', Object.keys(rawRows[0] || {}));
+      console.log('CSV DATA:', rawRows[0]);
+      console.log('REFERENSI KELAS:', M6_STATE.references?.kelas);
+      console.log('REFERENSI TAHUN:', M6_STATE.references?.tahun);
     } else if (ext === 'xlsx' || ext === 'xls') {
       if (typeof XLSX === 'undefined') {
         showToast('Library XLSX belum dimuat. Gunakan file CSV atau muat SheetJS.', 'warning');
