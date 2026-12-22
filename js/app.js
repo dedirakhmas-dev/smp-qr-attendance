@@ -7807,14 +7807,16 @@ function m6ResolveRefs_(rawRow) {
   const refs = M6_STATE.references || {};
   const years = Array.isArray(refs.tahun) ? refs.tahun : [];
   const classes = Array.isArray(refs.kelas) ? refs.kelas : [];
-  const genderNorm = m6NormalizeGender_(norm.jenis_kelamin);
-  const classRawNorm = String(norm.kelas || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
   const norm = {};
-  Object.keys(rawRow).forEach(function(k) {
+  Object.keys(rawRow || {}).forEach(function(k) {
     if (k === '_rowNumber') return;
     norm[m6NormalizeHeaderKey_(k)] = rawRow[k];
   });
+
+  const genderNorm = m6NormalizeGender_(norm.jenis_kelamin);
+  const classRaw = String(norm.kelas || '').trim();
+  const classRawNorm = classRaw.toLowerCase().replace(/\s+/g, ' ');
 
   const yearRaw = String(norm.tahun_pelajaran || '').trim();
   const matchedYear = years.find(function(y) {
@@ -7823,7 +7825,6 @@ function m6ResolveRefs_(rawRow) {
 
   const yearId = matchedYear ? String(matchedYear.id) : '';
 
-  const classRaw = String(norm.kelas || '').trim();
   const matchedClass = classes.find(function(c) {
     const sameYear = !yearId || !c.tahunPelajaranId || String(c.tahunPelajaranId) === yearId;
     const cName = String(c.nama || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -7838,7 +7839,7 @@ function m6ResolveRefs_(rawRow) {
     nis: String(norm.nis || '').trim(),
     nisn: String(norm.nisn || '').replace(/\D/g, '').trim(),
     nama: String(norm.nama || '').trim(),
-    jenis_kelamin: String(norm.jenis_kelamin || '').toUpperCase().trim(),
+    jenis_kelamin: genderNorm,
     tempat_lahir: String(norm.tempat_lahir || '').trim(),
     tanggal_lahir: String(norm.tanggal_lahir || '').trim(),
     alamat: String(norm.alamat || '').trim(),
