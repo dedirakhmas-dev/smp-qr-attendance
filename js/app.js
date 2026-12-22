@@ -7769,26 +7769,46 @@ function m6ParseCsvText_(text) {
 
 function m6NormalizeHeaderKey_(h) {
   const map = {
+    no_induk: 'nis',
+    nis_siswa: 'nis',
     nama_siswa: 'nama',
     nama_lengkap: 'nama',
+    nama_lengkap_siswa: 'nama',
     jk: 'jenis_kelamin',
+    'l/p': 'jenis_kelamin',
+    l_p: 'jenis_kelamin',
     gender: 'jenis_kelamin',
     kelas_id: 'kelas',
     nama_kelas: 'kelas',
+    rombel: 'kelas',
     tahun_ajaran: 'tahun_pelajaran',
     tahun_pelajaran_id: 'tahun_pelajaran',
     nama_tahun_pelajaran: 'tahun_pelajaran',
     hp: 'no_hp',
+    no_wa: 'no_hp',
     telepon: 'no_hp'
   };
-  const key = String(h || '').toLowerCase().trim().replace(/\s+/g, '_');
+  const key = String(h || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9/]+/g, '_')
+    .replace(/^_+|_+$/g, '');
   return map[key] || key;
+}
+
+function m6NormalizeGender_(val) {
+  const v = String(val || '').trim().toUpperCase();
+  if (v === 'L' || v === 'LAKI-LAKI' || v === 'LAKI LAKI' || v === 'LK' || v === 'MALE') return 'L';
+  if (v === 'P' || v === 'PEREMPUAN' || v === 'WANITA' || v === 'PR' || v === 'FEMALE') return 'P';
+  return v;
 }
 
 function m6ResolveRefs_(rawRow) {
   const refs = M6_STATE.references || {};
   const years = Array.isArray(refs.tahun) ? refs.tahun : [];
   const classes = Array.isArray(refs.kelas) ? refs.kelas : [];
+  const genderNorm = m6NormalizeGender_(norm.jenis_kelamin);
+  const classRawNorm = String(norm.kelas || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
   const norm = {};
   Object.keys(rawRow).forEach(function(k) {
@@ -7806,11 +7826,11 @@ function m6ResolveRefs_(rawRow) {
   const classRaw = String(norm.kelas || '').trim();
   const matchedClass = classes.find(function(c) {
     const sameYear = !yearId || !c.tahunPelajaranId || String(c.tahunPelajaranId) === yearId;
-    const matchName = String(c.nama || '').toLowerCase() === classRaw.toLowerCase();
-    const matchId = String(c.id) === classRaw;
-    return (matchId || matchName) && sameYear;
+    const cName = String(c.nama || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    return sameYear && (String(c.id).toLowerCase() === classRawNorm || cName === classRawNorm);
   }) || classes.find(function(c) {
-    return String(c.id) === classRaw || String(c.nama || '').toLowerCase() === classRaw.toLowerCase();
+    const cName = String(c.nama || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    return String(c.id).toLowerCase() === classRawNorm || cName === classRawNorm;
   });
 
   return {
